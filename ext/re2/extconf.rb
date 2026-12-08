@@ -110,7 +110,8 @@ module RE2
       process_recipe(abseil_recipe) do |recipe|
         recipe.configure_options << '-DABSL_PROPAGATE_CXX_STD=ON'
         # Workaround for https://github.com/abseil/abseil-cpp/issues/1510
-        recipe.configure_options << '-DCMAKE_CXX_FLAGS=-DABSL_FORCE_WAITER_MODE=4 -D_WIN32_WINNT=0x0601' if MiniPortile.windows?
+        # and https://github.com/abseil/abseil-cpp/pull/2159
+        recipe.configure_options << '-DCMAKE_CXX_FLAGS=-DABSL_FORCE_WAITER_MODE=4 -D_WIN32_WINNT=0x0601 -DO_NONBLOCK=0' if MiniPortile.windows?
       end
 
       process_recipe(re2_recipe) do |recipe|
@@ -134,10 +135,6 @@ module RE2
       $CFLAGS << " -Wall -Wextra -funroll-loops"
       $CXXFLAGS << " -Wall -Wextra -funroll-loops -std=c++17"
 
-      # Pass -x c++ to force gcc to compile the test program
-      # as C++ (as it will end in .c by default).
-      compile_options = +"-x c++ -std=c++17"
-
       have_library("stdc++")
 
       # Determine which version of re2 the user has installed.
@@ -159,7 +156,7 @@ module RE2
           }
         SRC
 
-        if try_compile(test_re2_match_signature, compile_options)
+        if MakeMakefile["C++"].try_compile(test_re2_match_signature)
           $defs.push("-DHAVE_ENDPOS_ARGUMENT")
         end
       end
@@ -183,7 +180,7 @@ module RE2
           }
         SRC
 
-        if try_compile(test_re2_set_match_signature, compile_options)
+        if MakeMakefile["C++"].try_compile(test_re2_set_match_signature)
           $defs.push("-DHAVE_ERROR_INFO_ARGUMENT")
         end
       end
@@ -201,7 +198,7 @@ module RE2
           }
         SRC
 
-        if try_compile(test_re2_set_size, compile_options)
+        if MakeMakefile["C++"].try_compile(test_re2_set_size)
           $defs.push("-DHAVE_SET_SIZE")
         end
       end

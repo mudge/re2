@@ -29,7 +29,7 @@ cross_platforms = %w[
   x86_64-linux-musl
 ].freeze
 
-RakeCompilerDock.set_ruby_cc_version("~> 3.1", "~> 4.0")
+RakeCompilerDock.set_ruby_cc_version("~> 3.2", "~> 4.0")
 
 Gem::PackageTask.new(re2_gemspec).define
 
@@ -59,20 +59,12 @@ end
 
 namespace :gem do
   cross_platforms.each do |platform|
-
-    # Compile each platform's native gem, packaging up the result. Note we add
-    # /usr/local/bin to the PATH as it contains the newest version of CMake in
-    # the rake-compiler-dock images.
     desc "Compile and build native gem for #{platform} platform"
     task platform do
       RakeCompilerDock.sh <<~SCRIPT, platform: platform, verbose: true
-        wget -O - https://apt.kitware.com/keys/kitware-archive-latest.asc 2>/dev/null | gpg --dearmor - | sudo tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null &&
-        echo 'deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ focal main' | sudo tee /etc/apt/sources.list.d/kitware.list >/dev/null &&
-        sudo apt-get update &&
-        sudo apt-get install -y cmake=3.22.2-0kitware1ubuntu20.04.1 cmake-data=3.22.2-0kitware1ubuntu20.04.1 &&
         gem install bundler --no-document &&
         bundle install &&
-        bundle exec rake native:#{platform} pkg/#{re2_gemspec.full_name}-#{Gem::Platform.new(platform)}.gem PATH="/usr/local/bin:$PATH"
+        bundle exec rake native:#{platform} pkg/#{re2_gemspec.full_name}-#{Gem::Platform.new(platform)}.gem
       SCRIPT
     end
   end

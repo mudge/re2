@@ -7,7 +7,7 @@ Python".
 [![Build Status](https://github.com/mudge/re2/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/mudge/re2/actions)
 
 **Current version:** 2.29.0  
-**Bundled RE2 version:** libre2.11 (2025-11-05)  
+**Bundled RE2 version:** libre2.11 (2026-12-08)  
 
 ```ruby
 RE2('h.*o').full_match?("hello")    #=> true
@@ -371,18 +371,18 @@ RE2(non_latin1_pattern.encode("ISO-8859-1"), utf8: false).partial_match(non_lati
 
 This gem requires the following to run:
 
-* [Ruby](https://www.ruby-lang.org/en/) 3.1 to 4.0
+* [Ruby](https://www.ruby-lang.org/en/) 3.2 to 4.0
 
 It supports the following RE2 ABI versions:
 
-* libre2.0 (prior to release 2020-03-02) to libre2.11 (2023-07-01 to 2025-11-05)
+* libre2.0 (prior to release 2020-03-02) to libre2.11 (2023-07-01 to 2026-12-08)
 
 ### Native gems
 
 Where possible, a pre-compiled native gem will be provided for the following platforms:
 
 * Linux
-    * `aarch64-linux`, `arm-linux`, and `x86_64-linux` (requires [glibc](https://www.gnu.org/software/libc/) 2.29+, RubyGems 3.3.22+ and Bundler 2.3.21+)
+    * `aarch64-linux`, `arm-linux`, and `x86_64-linux` (requires [glibc](https://www.gnu.org/software/libc/) 2.34+, RubyGems 3.3.22+ and Bundler 2.3.21+)
     * [musl](https://musl.libc.org/)-based systems such as [Alpine](https://alpinelinux.org) are supported with Bundler 2.5.6+
 * macOS 10.14+ `x86_64-darwin` and `arm64-darwin`
 * Windows 2022+ `x64-mingw-ucrt`
@@ -443,7 +443,7 @@ Toolchain"](https://nokogiri.org/tutorials/installing_nokogiri.html#appendix-a-t
 plus the toolchain required for compiling the vendored version of RE2 and its
 dependency [Abseil][] which includes [CMake](https://cmake.org), a compiler
 with C++17 support such as [clang](http://clang.llvm.org/) 5 or
-[gcc](https://gcc.gnu.org/) 8 and a recent version of
+[gcc](https://gcc.gnu.org/) 10 and a recent version of
 [pkg-config](https://www.freedesktop.org/wiki/Software/pkg-config/). On
 Windows, you'll also need pkgconf 2.1.0+ to avoid [`undefined reference`
 errors](https://github.com/pkgconf/pkgconf/issues/322) when attempting to
