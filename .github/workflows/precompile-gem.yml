@@ -31,4 +31,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: "cruby-${{ inputs.platform }}-gem"
-          path: pkg/*.gem
+          path: "pkg/*-${{ inputs.platform }}.gem"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: "cruby-${{ inputs.platform }}-single-abi-gems"
+          path: |
+            pkg/*-*-*.gem
+            !pkg/*-${{ inputs.platform }}.gem

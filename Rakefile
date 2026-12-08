@@ -35,6 +35,7 @@ Gem::PackageTask.new(re2_gemspec).define
 
 Rake::ExtensionTask.new('re2', re2_gemspec) do |e|
   e.cross_compile = true
+  e.content_addressable = true
   e.cross_config_options << '--enable-cross-build'
   e.config_options << '--disable-system-libraries'
   e.cross_platform = cross_platforms
@@ -64,7 +65,7 @@ namespace :gem do
       RakeCompilerDock.sh <<~SCRIPT, platform: platform, verbose: true
         gem install bundler --no-document &&
         bundle install &&
-        bundle exec rake native:#{platform} pkg/#{re2_gemspec.full_name}-#{Gem::Platform.new(platform)}.gem
+        bundle exec rake native:#{platform} gem
       SCRIPT
     end
   end
