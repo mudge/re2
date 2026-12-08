@@ -6,7 +6,7 @@ Python".
 
 [![Build Status](https://github.com/mudge/re2/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/mudge/re2/actions)
 
-**Current version:** 2.29.0  
+**Current version:** [2.29.0](https://github.com/mudge/re2/tree/v2.29.0#readme)  
 **Bundled RE2 version:** libre2.11 (2026-12-08)  
 
 ```ruby
@@ -371,7 +371,7 @@ RE2(non_latin1_pattern.encode("ISO-8859-1"), utf8: false).partial_match(non_lati
 
 This gem requires the following to run:
 
-* [Ruby](https://www.ruby-lang.org/en/) 3.2 to 4.0
+* [Ruby](https://www.ruby-lang.org/en/) 3.2 to 4.1
 
 It supports the following RE2 ABI versions:
 
@@ -386,6 +386,8 @@ Where possible, a pre-compiled native gem will be provided for the following pla
     * [musl](https://musl.libc.org/)-based systems such as [Alpine](https://alpinelinux.org) are supported with Bundler 2.5.6+
 * macOS 10.14+ `x86_64-darwin` and `arm64-darwin`
 * Windows 2022+ `x64-mingw-ucrt`
+
+With RubyGems 4.1+ and Bundler 4.1+, a smaller [content-addressable gem](https://blog.rubygems.org/2026/11/23/content-addressable-gems.html) containing only the compiled extension for your version of Ruby will be installed instead.
 
 ### Verifying the gems
 

@@ -5,6 +5,27 @@ project adheres to [Semantic Versioning](http://semver.org/).
 Older versions are detailed as [GitHub
 releases](https://github.com/mudge/re2/releases) for this project.
 
+## Unreleased
+### Added
+- Add support for Ruby 4.1 in precompiled, native gems.
+- Provide content-addressable, precompiled gems for each supported version of
+  Ruby alongside the existing native gems. These contain a single compiled
+  extension so are roughly a fifth of the size and will be installed
+  automatically by RubyGems 4.1+ and Bundler 4.1+. Older versions of RubyGems
+  and Bundler will continue to use the existing native gems.
+
+### Changed
+- Upgrade the bundled version of RE2 to 2026-12-08.
+- Upgrade the bundled version of Abseil to 20260817.0. Note this now requires
+  GCC 10 or newer when compiling yourself.
+- Require glibc 2.34+ for aarch64-linux-gnu, arm-linux-gnu, and
+  x86_64-linux-gnu native gems (up from 2.29+). Users of older Linux
+  distributions such as Debian 11, Ubuntu 20.04, Amazon Linux 2, and RHEL 8
+  will need to compile the gem themselves.
+
+### Removed
+- Remove support and native gems for Ruby 3.1.
+
 ## [2.29.0] - 2026-11-09
 ### Added
 - RE2::Regexp now implements ==, eql?, and hash like Ruby's own Regexp, so two
