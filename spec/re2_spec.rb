@@ -113,6 +113,21 @@ RSpec.describe RE2 do
 
       expect(threads.map(&:value)).to all(eq("two one"))
     end
+
+    it "supports frozen String subclasses for the pattern and replacement" do
+      pattern = StringSubclass.new('(\w+)\s(\w+)').freeze
+      rewrite = StringSubclass.new('\2 \1').freeze
+
+      expect(RE2.replace("one two", pattern, rewrite)).to eq("two one")
+    end
+
+    it "raises an exception sent to the thread while replacing" do
+      str = "a" * 100_000
+      re = RE2::Regexp.new('b')
+      thread = interrupt_thread_running { RE2.replace(str, re, "c") }
+
+      expect { thread.join }.to raise_error(RuntimeError, "interrupted")
+    end
   end
 
   describe ".Replace" do
@@ -233,6 +248,21 @@ RSpec.describe RE2 do
 
       expect(threads.map(&:value)).to all(eq("two one four three"))
     end
+
+    it "supports frozen String subclasses for the pattern and replacement" do
+      pattern = StringSubclass.new('(\w+)\s(\w+)').freeze
+      rewrite = StringSubclass.new('\2 \1').freeze
+
+      expect(RE2.global_replace("one two three four", pattern, rewrite)).to eq("two one four three")
+    end
+
+    it "raises an exception sent to the thread while replacing" do
+      str = "a" * 100_000
+      re = RE2::Regexp.new('b')
+      thread = interrupt_thread_running { RE2.global_replace(str, re, "c") }
+
+      expect { thread.join }.to raise_error(RuntimeError, "interrupted")
+    end
   end
 
   describe ".GlobalReplace" do
@@ -340,6 +370,22 @@ RSpec.describe RE2 do
       end
 
       expect(threads.map(&:value)).to all(eq("example-alice"))
+    end
+
+    it "supports frozen String subclasses for the text, pattern and rewrite" do
+      text = StringSubclass.new("alice@example").freeze
+      pattern = StringSubclass.new('(\w+)@(\w+)').freeze
+      rewrite = StringSubclass.new('\2-\1').freeze
+
+      expect(RE2.extract(text, pattern, rewrite)).to eq("example-alice")
+    end
+
+    it "raises an exception sent to the thread while extracting" do
+      text = "a" * 100_000
+      re = RE2::Regexp.new('(b)')
+      thread = interrupt_thread_running { RE2.extract(text, re, '\1') }
+
+      expect { thread.join }.to raise_error(RuntimeError, "interrupted")
     end
   end
 

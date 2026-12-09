@@ -804,6 +804,21 @@ RSpec.describe RE2::Regexp do
 
       expect(threads.map(&:value)).to all(eq(["one", "two"]))
     end
+
+    it "supports matching against a frozen String subclass" do
+      re = RE2::Regexp.new('(\w+)\s(\w+)')
+      text = StringSubclass.new("one two").freeze
+
+      expect(re.match(text).to_a).to eq(["one two", "one", "two"])
+    end
+
+    it "raises an exception sent to the thread while matching" do
+      text = "a" * 100_000
+      re = RE2::Regexp.new('(b)')
+      thread = interrupt_thread_running { re.match(text) }
+
+      expect { thread.join }.to raise_error(RuntimeError, "interrupted")
+    end
   end
 
   describe "#match?" do

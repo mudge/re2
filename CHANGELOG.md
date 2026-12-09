@@ -26,6 +26,20 @@ releases](https://github.com/mudge/re2/releases) for this project.
 ### Removed
 - Remove support and native gems for Ruby 3.1.
 
+### Fixed
+- Fix RE2::MatchData and RE2::Scanner reading freed memory if Ruby replaced
+  the buffer of the frozen string they were matched against, e.g. by calling
+  String#dedup on a frozen instance of a String subclass. They now store byte
+  offsets instead of pointers into the string.
+- Fix memory leaks when a thread is interrupted (e.g. by Timeout or
+  Thread#raise) during RE2::Regexp#match, RE2.replace, RE2.global_replace,
+  RE2.extract or RE2::Set#match.
+- Fix a crash in RE2::MatchData when looking up a match by a name whose to_str
+  replaced the contents of the match with initialize_copy.
+- Fix RE2::Scanner#rewind and copying a RE2::Scanner or RE2::MatchData leaving
+  the object in an unusable state if memory could not be allocated.
+- Keep the error message alive while raising from RE2::Set#add.
+
 ## [2.29.0] - 2026-11-09
 ### Added
 - RE2::Regexp now implements ==, eql?, and hash like Ruby's own Regexp, so two
