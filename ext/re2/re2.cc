@@ -242,24 +242,23 @@ static std::string group_name(VALUE key) {
  *
  * If given was not frozen, frozen is our own copy which nothing else can
  * reach. If it was, frozen is the caller's own string and Ruby can still
- * replace its buffer if it is not a plain String: String#-@ on a frozen
- * instance of a String subclass (or a frozen String with instance variables)
- * frees its buffer in favor of an interned copy. Another thread could do
- * that while we read the buffer without the GVL so take a private copy.
+ * replace its buffer: String#-@ on a frozen string that is not a plain
+ * String (e.g. an instance of a String subclass, or one with instance
+ * variables or a singleton class) frees its buffer in favor of an interned
+ * copy. Checking first is not enough as a frozen String can still be given a
+ * singleton class, and another thread could then do this while we read the
+ * buffer without the GVL.
+ *
+ * Instead take a duplicate. This shares the buffer rather than copying it
+ * (unless the string is short enough to be embedded) and marks the caller's
+ * string as the owner of a shared buffer, which String#-@ leaves alone.
  */
 static VALUE re2_nogvl_str(VALUE given, VALUE frozen) {
   if (frozen != given) {
     return frozen;
   }
 
-  if (RBASIC_CLASS(frozen) == rb_cString && rb_ivar_count(frozen) == 0) {
-    return frozen;
-  }
-
-  VALUE copy = rb_str_new(RSTRING_PTR(frozen), RSTRING_LEN(frozen));
-  RB_GC_GUARD(frozen);
-
-  return copy;
+  return rb_str_dup(frozen);
 }
 
 /* Like rb_str_new_frozen but the result is always safe to read without the
@@ -2160,14 +2159,13 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
     VALUE matchdata = Qnil;
 
     if (matched) {
-      matchdata = rb_class_new_instance(0, 0, re2_cMatchData);
-      TypedData_Get_Struct(matchdata, re2_matchdata, &re2_matchdata_data_type, m);
-
       /* Only keep byte offsets as RE2's pointers into the subject are not
-       * safe to hold on to, see re2_match_range. Nothing below can raise
-       * once the offsets are allocated.
+       * safe to hold on to, see re2_match_range. Work them out before
+       * creating the RE2::MatchData as that runs Ruby (e.g. a custom
+       * RE2::MatchData#initialize) which must not see the pointers.
        */
-      re2_match_range *ranges = ALLOC_N(re2_match_range, n);
+      VALUE ranges_buffer;
+      re2_match_range *ranges = ALLOCV_N(re2_match_range, ranges_buffer, n);
       const char *subject_ptr = RSTRING_PTR(subject);
 
       for (int i = 0; i < n; ++i) {
@@ -2180,9 +2178,19 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
         }
       }
 
+      matchdata = rb_class_new_instance(0, 0, re2_cMatchData);
+      TypedData_Get_Struct(matchdata, re2_matchdata, &re2_matchdata_data_type, m);
+
+      /* Allocate before changing anything as this raises if out of memory.
+       * Nothing below can raise.
+       */
+      re2_match_range *own_ranges = ALLOC_N(re2_match_range, n);
+      MEMCPY(own_ranges, ranges, re2_match_range, n);
+      ALLOCV_END(ranges_buffer);
+
       /* Free any matches copied in by a custom RE2::MatchData#initialize. */
       xfree(m->matches);
-      m->matches = ranges;
+      m->matches = own_ranges;
       m->number_of_matches = n;
       RB_OBJ_WRITE(matchdata, &m->regexp, self);
       RB_OBJ_WRITE(matchdata, &m->text, text);

@@ -334,6 +334,33 @@ RSpec.describe RE2::MatchData do
     expect(interned).to eq(contents)
   end
 
+  it "is unaffected by Ruby replacing the buffer of the string while creating the match data", :aggregate_failures do
+    contents = "#{'x' * 100} alice=123 #{'y' * 3000}"
+    interned = -contents.dup
+    string = String.new(contents, capacity: contents.bytesize).freeze
+
+    # A plain frozen String can still be given a singleton class, after which
+    # String#dedup swaps its buffer for that of interned, freeing the
+    # original.
+    described_class.class_eval do
+      define_method(:initialize) do
+        string.singleton_class
+        string.dedup
+      end
+    end
+
+    begin
+      md = RE2::Regexp.new('(\w+)=(\d+)').match(string)
+    ensure
+      described_class.send(:remove_method, :initialize)
+    end
+
+    expect(md.string).to equal(string)
+    expect(md.to_a).to eq(["alice=123", "alice", "123"])
+    expect(md.byteoffset(0)).to eq([101, 110])
+    expect(interned).to eq(contents)
+  end
+
   describe "#size" do
     it "returns the number of capturing groups plus the matching string" do
       md = RE2::Regexp.new('(\d+) (\d+)').match("1234 56")
