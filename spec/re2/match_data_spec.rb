@@ -66,6 +66,29 @@ RSpec.describe RE2::MatchData do
 
       expect(md.to_a).to eq(["123", "123"])
     end
+
+    it "replaces the contents of an existing match data" do
+      md = RE2::Regexp.new('(\d+)').match("123")
+      other = RE2::Regexp.new('(\w+) (\w+)').match("one two")
+      md.send(:initialize_copy, other)
+
+      expect(md.to_a).to eq(["one two", "one", "two"])
+    end
+
+    it "copes with being called while looking up a match by name", :aggregate_failures do
+      md = RE2::Regexp.new('(?P<a>x)(?P<b>y)').match("xy")
+      other = RE2::Regexp.new('(?P<b>z)').match("xyz")
+      name = Object.new
+      name.define_singleton_method(:to_str) do
+        md.send(:initialize_copy, other)
+        GC.start
+
+        "b"
+      end
+
+      expect(md.begin(name)).to eq(2)
+      expect(md.to_a).to eq(["z", "z"])
+    end
   end
 
   describe "#to_a" do
@@ -271,9 +294,71 @@ RSpec.describe RE2::MatchData do
       expect(re.string).to equal(string)
     end
 
+    it "does not copy the string if it was an already frozen String subclass" do
+      string = StringSubclass.new("bob").freeze
+      re = RE2::Regexp.new('(\D+)').match(string)
+
+      expect(re.string).to equal(string)
+    end
+
     it "raises an error when called on an uninitialized object" do
       expect { described_class.allocate.string }.to raise_error(TypeError, /uninitialized RE2::MatchData/)
     end
+  end
+
+  it "is unaffected by Ruby replacing the buffer of the string", :aggregate_failures do
+    contents = "#{'x' * 100} alice=123 #{'y' * 3000}"
+    interned = -contents.dup
+    string = StringSubclass.frozen_with_replaceable_buffer(contents)
+    md = RE2::Regexp.new('(?P<name>\w+)=(?P<number>\d+)').match(string)
+
+    # Swap the buffer of string for that of interned, freeing the original.
+    string.dedup
+
+    expect(md.string).to equal(string)
+    expect(md.to_a).to eq(["alice=123", "alice", "123"])
+    expect(md[0]).to eq("alice=123")
+    expect(md[:number]).to eq("123")
+    expect(md.captures).to eq(["alice", "123"])
+    expect(md.named_captures).to eq("name" => "alice", "number" => "123")
+    expect(md.pre_match).to eq("#{'x' * 100} ")
+    expect(md.post_match).to eq(" #{'y' * 3000}")
+    expect(md.begin(0)).to eq(101)
+    expect(md.end(0)).to eq(110)
+    expect(md.offset(:number)).to eq([107, 110])
+    expect(md.bytebegin(0)).to eq(101)
+    expect(md.byteend(0)).to eq(110)
+    expect(md.byteoffset(:name)).to eq([101, 106])
+    expect(md.match_length(0)).to eq(9)
+    expect(md.dup.to_a).to eq(["alice=123", "alice", "123"])
+    expect(interned).to eq(contents)
+  end
+
+  it "is unaffected by Ruby replacing the buffer of the string while creating the match data", :aggregate_failures do
+    contents = "#{'x' * 100} alice=123 #{'y' * 3000}"
+    interned = -contents.dup
+    string = String.new(contents, capacity: contents.bytesize).freeze
+
+    # A plain frozen String can still be given a singleton class, after which
+    # String#dedup swaps its buffer for that of interned, freeing the
+    # original.
+    described_class.class_eval do
+      define_method(:initialize) do
+        string.singleton_class
+        string.dedup
+      end
+    end
+
+    begin
+      md = RE2::Regexp.new('(\w+)=(\d+)').match(string)
+    ensure
+      described_class.send(:remove_method, :initialize)
+    end
+
+    expect(md.string).to equal(string)
+    expect(md.to_a).to eq(["alice=123", "alice", "123"])
+    expect(md.byteoffset(0)).to eq([101, 110])
+    expect(interned).to eq(contents)
   end
 
   describe "#size" do

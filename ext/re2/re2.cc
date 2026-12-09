@@ -11,8 +11,10 @@
 #include <cstdint>
 
 #include <map>
+#include <new>
 #include <sstream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <re2/re2.h>
@@ -27,14 +29,27 @@ typedef struct {
   RE2 *pattern;
 } re2_pattern;
 
+/* The byte range of one match within the text.
+ *
+ * RE2 reports matches as pointers into the text but we must not keep those
+ * once the match is over: Ruby can replace the buffer of a frozen string
+ * (e.g. String#-@ on a frozen instance of a String subclass frees it in
+ * favor of an interned copy), which would leave them dangling. Offsets stay
+ * valid as the contents of a frozen string never change.
+ */
 typedef struct {
-  re2::StringPiece *matches;
+  long start; /* -1 if the group did not take part in the match */
+  long length;
+} re2_match_range;
+
+typedef struct {
+  re2_match_range *matches;
   int number_of_matches;
   VALUE regexp, text;
 } re2_matchdata;
 
 typedef struct {
-  re2::StringPiece *input;
+  long offset; /* byte offset into text of the remaining input */
   int number_of_capturing_groups;
   bool eof;
   VALUE regexp, text;
@@ -70,6 +85,13 @@ static void *nogvl_match(void *ptr) {
   return nullptr;
 }
 
+/* Matches without the GVL.
+ *
+ * rb_thread_call_without_gvl checks for interrupts once it has the GVL back
+ * and so can raise (e.g. Thread#raise, Thread#kill, Timeout). As that unwinds
+ * with longjmp, callers must not own any memory that needs a C++ destructor
+ * or an explicit free to release.
+ */
 static bool re2_match_without_gvl(
     const RE2 *pattern, VALUE text, size_t startpos, size_t endpos,
     RE2::Anchor anchor, re2::StringPiece *matches, int n) {
@@ -97,6 +119,42 @@ static bool re2_match_without_gvl(
 #endif
 
   return arg.matched;
+}
+
+struct nogvl_call {
+  void *(*func)(void *);
+  void *arg;
+};
+
+static VALUE nogvl_call_run(VALUE ptr) {
+  auto *call = reinterpret_cast<nogvl_call *>(ptr);
+
+  /* See re2_match_without_gvl for why the GVL is kept on Windows and why no
+   * unblocking function is given.
+   */
+#ifdef _WIN32
+  call->func(call->arg);
+#else
+  rb_thread_call_without_gvl(call->func, call->arg, NULL, NULL);
+#endif
+
+  return Qnil;
+}
+
+/* Calls func without the GVL, catching any Ruby exception raised when the
+ * GVL is taken back (e.g. Thread#raise, Thread#kill, Timeout).
+ *
+ * Returns 0 on success. Otherwise the caller must release anything that needs
+ * a C++ destructor and then pass the returned state to rb_jump_tag to carry
+ * on raising, as the longjmp would otherwise skip the destructors and leak.
+ */
+static int re2_call_without_gvl(void *(*func)(void *), void *arg) {
+  nogvl_call call = {func, arg};
+  int state = 0;
+
+  rb_protect(nogvl_call_run, reinterpret_cast<VALUE>(&call), &state);
+
+  return state;
 }
 
 struct nogvl_set_match_arg {
@@ -176,6 +234,38 @@ static std::string group_name(VALUE key) {
   str = rb_str_conv_enc(str, rb_enc_get(str), rb_utf8_encoding());
 
   return std::string(RSTRING_PTR(str), RSTRING_LEN(str));
+}
+
+/* Returns a string with the contents of the given string that is safe to read
+ * without the GVL, where frozen is the result of calling rb_str_new_frozen on
+ * given.
+ *
+ * If given was not frozen, frozen is our own copy which nothing else can
+ * reach. If it was, frozen is the caller's own string and Ruby can still
+ * replace its buffer: String#-@ on a frozen string that is not a plain
+ * String (e.g. an instance of a String subclass, or one with instance
+ * variables or a singleton class) frees its buffer in favor of an interned
+ * copy. Checking first is not enough as a frozen String can still be given a
+ * singleton class, and another thread could then do this while we read the
+ * buffer without the GVL.
+ *
+ * Instead take a duplicate. This shares the buffer rather than copying it
+ * (unless the string is short enough to be embedded) and marks the caller's
+ * string as the owner of a shared buffer, which String#-@ leaves alone.
+ */
+static VALUE re2_nogvl_str(VALUE given, VALUE frozen) {
+  if (frozen != given) {
+    return frozen;
+  }
+
+  return rb_str_dup(frozen);
+}
+
+/* Like rb_str_new_frozen but the result is always safe to read without the
+ * GVL, see re2_nogvl_str.
+ */
+static VALUE re2_nogvl_str_new_frozen(VALUE str) {
+  return re2_nogvl_str(str, rb_str_new_frozen(str));
 }
 
 VALUE re2_mRE2, re2_cRegexp, re2_cMatchData, re2_cScanner, re2_cSet,
@@ -264,8 +354,9 @@ static void re2_matchdata_mark(void *ptr) {
   re2_matchdata *m = static_cast<re2_matchdata *>(ptr);
   rb_gc_mark_movable(m->regexp);
 
-  /* Text must not be movable because StringPiece matches hold pointers into
-   * its underlying buffer; moving the string would invalidate them.
+  /* Text must not be movable because we read from its underlying buffer
+   * while allocating new strings from matches; moving the string during such
+   * an allocation would invalidate the pointer being read.
    */
   rb_gc_mark(m->text);
 }
@@ -277,9 +368,7 @@ static void re2_matchdata_compact(void *ptr) {
 
 static void re2_matchdata_free(void *ptr) {
   re2_matchdata *m = static_cast<re2_matchdata *>(ptr);
-  if (m->matches) {
-    delete[] m->matches;
-  }
+  xfree(m->matches);
   xfree(m);
 }
 
@@ -312,8 +401,9 @@ static void re2_scanner_mark(void *ptr) {
   re2_scanner *s = static_cast<re2_scanner *>(ptr);
   rb_gc_mark_movable(s->regexp);
 
-  /* Text must not be movable because the StringPiece input holds a pointer
-   * into its underlying buffer; moving the string would invalidate it.
+  /* Text must not be movable because we read from its underlying buffer
+   * while allocating new strings from matches; moving the string during such
+   * an allocation would invalidate the pointers being read.
    */
   rb_gc_mark(s->text);
 }
@@ -325,20 +415,13 @@ static void re2_scanner_compact(void *ptr) {
 
 static void re2_scanner_free(void *ptr) {
   re2_scanner *s = static_cast<re2_scanner *>(ptr);
-  if (s->input) {
-    delete s->input;
-  }
   xfree(s);
 }
 
 static size_t re2_scanner_memsize(const void *ptr) {
   const re2_scanner *s = static_cast<const re2_scanner *>(ptr);
-  size_t size = sizeof(*s);
-  if (s->input) {
-    size += sizeof(*s->input);
-  }
 
-  return size;
+  return sizeof(*s);
 }
 
 static const rb_data_type_t re2_scanner_data_type = {
@@ -515,14 +598,7 @@ static VALUE re2_scanner_eof(const VALUE self) {
 static VALUE re2_scanner_rewind(VALUE self) {
   re2_scanner *c = unwrap_re2_scanner(self);
 
-  delete c->input;
-  c->input = new(std::nothrow) re2::StringPiece(
-      RSTRING_PTR(c->text), RSTRING_LEN(c->text));
-  if (c->input == nullptr) {
-    rb_raise(rb_eNoMemError,
-             "not enough memory to allocate StringPiece for input");
-  }
-
+  c->offset = 0;
   c->eof = false;
 
   return self;
@@ -536,25 +612,11 @@ static VALUE re2_scanner_initialize_copy(VALUE self, VALUE other) {
 
   TypedData_Get_Struct(self, re2_scanner, &re2_scanner_data_type, self_c);
 
-  if (self_c->input) {
-    delete self_c->input;
-    self_c->input = nullptr;
-  }
-
   RB_OBJ_WRITE(self, &self_c->regexp, other_c->regexp);
   RB_OBJ_WRITE(self, &self_c->text, other_c->text);
   self_c->number_of_capturing_groups = other_c->number_of_capturing_groups;
   self_c->eof = other_c->eof;
-
-  if (other_c->input) {
-    self_c->input = new(std::nothrow) re2::StringPiece(*other_c->input);
-    if (self_c->input == nullptr) {
-      rb_raise(rb_eNoMemError,
-               "not enough memory to allocate StringPiece for input");
-    }
-  } else {
-    self_c->input = nullptr;
-  }
+  self_c->offset = other_c->offset;
 
   return self;
 }
@@ -590,16 +652,22 @@ static VALUE re2_scanner_scan(VALUE self) {
     return Qnil;
   }
 
-  re2::StringPiece::size_type original_input_size = c->input->size();
+  /* Only hold pointers into the text for the duration of this call, see
+   * re2_match_range.
+   */
+  long text_len = RSTRING_LEN(c->text);
+  re2::StringPiece input(RSTRING_PTR(c->text) + c->offset,
+      text_len - c->offset);
+  re2::StringPiece::size_type original_input_size = input.size();
 
   for (int i = 0; i < c->number_of_capturing_groups; ++i) {
     argv[i] = &matches[i];
     args[i] = &argv[i];
   }
 
-  if (RE2::FindAndConsumeN(c->input, *p->pattern, args.data(),
+  if (RE2::FindAndConsumeN(&input, *p->pattern, args.data(),
         c->number_of_capturing_groups)) {
-    re2::StringPiece::size_type new_input_size = c->input->size();
+    re2::StringPiece::size_type new_input_size = input.size();
     bool input_advanced = new_input_size < original_input_size;
 
     VALUE result = rb_ary_new2(c->number_of_capturing_groups);
@@ -630,15 +698,17 @@ static VALUE re2_scanner_scan(VALUE self) {
 
       if (p->pattern->options().encoding() == RE2::Options::EncodingUTF8) {
         char_size = "\1\1\1\1\1\1\1\1\1\1\1\1\2\2\3\4"
-            [((*c->input)[0] & 0xFF) >> 4];
+            [(input[0] & 0xFF) >> 4];
 
         if (char_size > new_input_size) {
           char_size = new_input_size;
         }
       }
 
-      c->input->remove_prefix(char_size);
+      input.remove_prefix(char_size);
     }
+
+    c->offset = text_len - static_cast<long>(input.size());
 
     return result;
   } else {
@@ -646,33 +716,44 @@ static VALUE re2_scanner_scan(VALUE self) {
   }
 }
 
-static re2::StringPiece *re2_matchdata_find_match(VALUE idx, const VALUE self) {
+static VALUE re2_matchdata_range_to_str(const re2_matchdata *m,
+    const re2_pattern *p, const re2_match_range *match) {
+  return encoded_str_new(RSTRING_PTR(m->text) + match->start, match->length,
+      p->pattern->options().encoding());
+}
+
+static re2_match_range *re2_matchdata_find_match(VALUE idx, const VALUE self) {
+  bool named = !RB_INTEGER_TYPE_P(idx);
+  int id = 0;
+
+  /* Coerce the index before unwrapping anything as to_str can run arbitrary
+   * Ruby which could replace the contents of this RE2::MatchData (and so free
+   * its matches and RE2::Regexp) with initialize_copy.
+   */
+  if (!named) {
+    id = NUM2INT(idx);
+  } else if (!SYMBOL_P(idx)) {
+    StringValue(idx);
+  }
+
   re2_matchdata *m = unwrap_re2_matchdata(self);
   re2_pattern *p = unwrap_re2_regexp(m->regexp);
 
-  int id;
-
-  if (RB_INTEGER_TYPE_P(idx)) {
-    id = NUM2INT(idx);
-  } else {
-    if (!SYMBOL_P(idx)) {
-      StringValue(idx);
-    }
-
+  if (named) {
     const auto& groups = p->pattern->NamedCapturingGroups();
     auto search = groups.find(group_name(idx));
 
-    if (search != groups.end()) {
-      id = search->second;
-    } else {
+    if (search == groups.end()) {
       return nullptr;
     }
+
+    id = search->second;
   }
 
   if (id >= 0 && id < m->number_of_matches) {
-    re2::StringPiece *match = &m->matches[id];
+    re2_match_range *match = &m->matches[id];
 
-    if (match->data() != nullptr) {
+    if (match->start >= 0) {
       return match;
     }
   }
@@ -710,14 +791,12 @@ static VALUE re2_matchdata_size(const VALUE self) {
 static VALUE re2_matchdata_begin(const VALUE self, VALUE n) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
 
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  long offset = match->data() - RSTRING_PTR(m->text);
-
-  return LONG2NUM(rb_str_sublen(m->text, offset));
+  return LONG2NUM(rb_str_sublen(m->text, match->start));
 }
 
 /*
@@ -735,14 +814,12 @@ static VALUE re2_matchdata_begin(const VALUE self, VALUE n) {
 static VALUE re2_matchdata_end(const VALUE self, VALUE n) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
 
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  long offset = (match->data() - RSTRING_PTR(m->text)) + match->size();
-
-  return LONG2NUM(rb_str_sublen(m->text, offset));
+  return LONG2NUM(rb_str_sublen(m->text, match->start + match->length));
 }
 
 /*
@@ -761,14 +838,12 @@ static VALUE re2_matchdata_pre_match(const VALUE self) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
   re2_pattern *p = unwrap_re2_regexp(m->regexp);
 
-  re2::StringPiece *match = &m->matches[0];
-  if (match->data() == nullptr) {
+  re2_match_range *match = &m->matches[0];
+  if (match->start < 0) {
     return Qnil;
   }
 
-  long offset = match->data() - RSTRING_PTR(m->text);
-
-  return encoded_str_new(RSTRING_PTR(m->text), offset,
+  return encoded_str_new(RSTRING_PTR(m->text), match->start,
       p->pattern->options().encoding());
 }
 
@@ -788,12 +863,12 @@ static VALUE re2_matchdata_post_match(const VALUE self) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
   re2_pattern *p = unwrap_re2_regexp(m->regexp);
 
-  re2::StringPiece *match = &m->matches[0];
-  if (match->data() == nullptr) {
+  re2_match_range *match = &m->matches[0];
+  if (match->start < 0) {
     return Qnil;
   }
 
-  long start = (match->data() - RSTRING_PTR(m->text)) + match->size();
+  long start = match->start + match->length;
   long remaining = RSTRING_LEN(m->text) - start;
 
   return encoded_str_new(RSTRING_PTR(m->text) + start, remaining,
@@ -815,13 +890,13 @@ static VALUE re2_matchdata_post_match(const VALUE self) {
 static VALUE re2_matchdata_offset(const VALUE self, VALUE n) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
 
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  long start = match->data() - RSTRING_PTR(m->text);
-  long end_pos = start + match->size();
+  long start = match->start;
+  long end_pos = start + match->length;
 
   VALUE array = rb_ary_new2(2);
   rb_ary_push(array, LONG2NUM(rb_str_sublen(m->text, start)));
@@ -844,14 +919,14 @@ static VALUE re2_matchdata_offset(const VALUE self, VALUE n) {
  *   m.begin(0)     #=> 4
  */
 static VALUE re2_matchdata_bytebegin(const VALUE self, VALUE n) {
-  re2_matchdata *m = unwrap_re2_matchdata(self);
+  unwrap_re2_matchdata(self);
 
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  return LONG2NUM(match->data() - RSTRING_PTR(m->text));
+  return LONG2NUM(match->start);
 }
 
 /*
@@ -868,14 +943,14 @@ static VALUE re2_matchdata_bytebegin(const VALUE self, VALUE n) {
  *   m.end(0)     #=> 8
  */
 static VALUE re2_matchdata_byteend(const VALUE self, VALUE n) {
-  re2_matchdata *m = unwrap_re2_matchdata(self);
+  unwrap_re2_matchdata(self);
 
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  return LONG2NUM((match->data() - RSTRING_PTR(m->text)) + match->size());
+  return LONG2NUM(match->start + match->length);
 }
 
 /*
@@ -893,18 +968,16 @@ static VALUE re2_matchdata_byteend(const VALUE self, VALUE n) {
  *   m.offset(0)     #=> [4, 8]
  */
 static VALUE re2_matchdata_byteoffset(const VALUE self, VALUE n) {
-  re2_matchdata *m = unwrap_re2_matchdata(self);
+  unwrap_re2_matchdata(self);
 
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  long start = match->data() - RSTRING_PTR(m->text);
-
   VALUE array = rb_ary_new2(2);
-  rb_ary_push(array, LONG2NUM(start));
-  rb_ary_push(array, LONG2NUM(start + match->size()));
+  rb_ary_push(array, LONG2NUM(match->start));
+  rb_ary_push(array, LONG2NUM(match->start + match->length));
 
   return array;
 }
@@ -925,13 +998,13 @@ static VALUE re2_matchdata_byteoffset(const VALUE self, VALUE n) {
 static VALUE re2_matchdata_match_length(const VALUE self, VALUE n) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
 
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  long start = match->data() - RSTRING_PTR(m->text);
-  long end_pos = start + match->size();
+  long start = match->start;
+  long end_pos = start + match->length;
   long char_len = rb_str_sublen(m->text, end_pos) - rb_str_sublen(m->text, start);
 
   return LONG2NUM(char_len);
@@ -990,13 +1063,12 @@ static VALUE re2_matchdata_to_a(const VALUE self) {
 
   VALUE array = rb_ary_new2(m->number_of_matches);
   for (int i = 0; i < m->number_of_matches; ++i) {
-    re2::StringPiece *match = &m->matches[i];
+    re2_match_range *match = &m->matches[i];
 
-    if (match->data() == nullptr) {
+    if (match->start < 0) {
       rb_ary_push(array, Qnil);
     } else {
-      rb_ary_push(array, encoded_str_new(match->data(), match->size(),
-            p->pattern->options().encoding()));
+      rb_ary_push(array, re2_matchdata_range_to_str(m, p, match));
     }
   }
 
@@ -1010,23 +1082,25 @@ static VALUE re2_matchdata_nth_match(int nth, const VALUE self) {
   if (nth < 0 || nth >= m->number_of_matches) {
     return Qnil;
   } else {
-    re2::StringPiece *match = &m->matches[nth];
+    re2_match_range *match = &m->matches[nth];
 
-    if (match->data() == nullptr) {
+    if (match->start < 0) {
       return Qnil;
     } else {
-      return encoded_str_new(match->data(), match->size(),
-          p->pattern->options().encoding());
+      return re2_matchdata_range_to_str(m, p, match);
     }
   }
 }
 
-static VALUE re2_matchdata_named_match(const std::string &name, const VALUE self) {
+static VALUE re2_matchdata_named_match(VALUE name, const VALUE self) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
   re2_pattern *p = unwrap_re2_regexp(m->regexp);
 
+  /* Look the name up in a single expression so the temporary std::string is
+   * destroyed before anything below can raise.
+   */
   const auto& groups = p->pattern->NamedCapturingGroups();
-  auto search = groups.find(name);
+  auto search = groups.find(group_name(name));
 
   if (search != groups.end()) {
     return re2_matchdata_nth_match(search->second, self);
@@ -1085,7 +1159,7 @@ static VALUE re2_matchdata_aref(int argc, VALUE *argv, const VALUE self) {
   rb_scan_args(argc, argv, "11", &idx, &rest);
 
   if (TYPE(idx) == T_STRING || SYMBOL_P(idx)) {
-    return re2_matchdata_named_match(group_name(idx), self);
+    return re2_matchdata_named_match(idx, self);
   } else if (!NIL_P(rest) || !RB_INTEGER_TYPE_P(idx) || NUM2INT(idx) < 0) {
     return rb_ary_aref(argc, argv, re2_matchdata_to_a(self));
   } else {
@@ -1176,13 +1250,12 @@ static VALUE re2_matchdata_deconstruct(const VALUE self) {
 
   VALUE array = rb_ary_new2(m->number_of_matches - 1);
   for (int i = 1; i < m->number_of_matches; ++i) {
-    re2::StringPiece *match = &m->matches[i];
+    re2_match_range *match = &m->matches[i];
 
-    if (match->data() == nullptr) {
+    if (match->start < 0) {
       rb_ary_push(array, Qnil);
     } else {
-      rb_ary_push(array, encoded_str_new(match->data(), match->size(),
-            p->pattern->options().encoding()));
+      rb_ary_push(array, re2_matchdata_range_to_str(m, p, match));
     }
   }
 
@@ -1352,7 +1425,7 @@ static VALUE re2_matchdata_values_at(int argc, VALUE *argv, const VALUE self) {
     VALUE idx = argv[i];
 
     if (TYPE(idx) == T_STRING || SYMBOL_P(idx)) {
-      rb_ary_push(result, re2_matchdata_named_match(group_name(idx), self));
+      rb_ary_push(result, re2_matchdata_named_match(idx, self));
     } else {
       rb_ary_push(result, re2_matchdata_nth_match(NUM2INT(idx), self));
     }
@@ -1369,27 +1442,17 @@ static VALUE re2_matchdata_initialize_copy(VALUE self, VALUE other) {
 
   TypedData_Get_Struct(self, re2_matchdata, &re2_matchdata_data_type, self_m);
 
-  if (self_m->matches) {
-    delete[] self_m->matches;
-    self_m->matches = nullptr;
+  /* Allocate before changing anything as this raises if out of memory. */
+  re2_match_range *matches = ALLOC_N(re2_match_range, other_m->number_of_matches);
+  for (int i = 0; i < other_m->number_of_matches; ++i) {
+    matches[i] = other_m->matches[i];
   }
 
+  xfree(self_m->matches);
+  self_m->matches = matches;
   self_m->number_of_matches = other_m->number_of_matches;
   RB_OBJ_WRITE(self, &self_m->regexp, other_m->regexp);
   RB_OBJ_WRITE(self, &self_m->text, other_m->text);
-
-  if (other_m->matches) {
-    self_m->matches = new(std::nothrow) re2::StringPiece[other_m->number_of_matches];
-    if (self_m->matches == nullptr) {
-      rb_raise(rb_eNoMemError,
-               "not enough memory to allocate StringPiece for matches");
-    }
-    for (int i = 0; i < other_m->number_of_matches; ++i) {
-      self_m->matches[i] = other_m->matches[i];
-    }
-  } else {
-    self_m->matches = nullptr;
-  }
 
   return self;
 }
@@ -1960,9 +2023,14 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
     text = rb_sym2str(text);
   }
 
-  /* Coerce and freeze text to prevent mutation. */
+  /* Coerce and freeze text to prevent mutation, keeping the caller's own
+   * string for RE2::MatchData#string if it is already frozen, and match
+   * against a string that is safe to read without the GVL.
+   */
   StringValue(text);
-  text = rb_str_new_frozen(text);
+  VALUE frozen_text = rb_str_new_frozen(text);
+  VALUE subject = re2_nogvl_str(text, frozen_text);
+  text = frozen_text;
 
   p = unwrap_re2_regexp(self);
 
@@ -2061,8 +2129,8 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
 
   if (n == 0) {
     bool matched = re2_match_without_gvl(
-        p->pattern, text, startpos, endpos, anchor, 0, 0);
-    RB_GC_GUARD(text);
+        p->pattern, subject, startpos, endpos, anchor, 0, 0);
+    RB_GC_GUARD(subject);
 
     return BOOL2RUBY(matched);
   } else {
@@ -2073,31 +2141,66 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
     /* Because match returns the whole match as well. */
     n += 1;
 
-    re2::StringPiece *matches = new(std::nothrow) re2::StringPiece[n];
-    if (matches == nullptr) {
-      rb_raise(rb_eNoMemError,
-               "not enough memory to allocate StringPieces for matches");
+    /* Use a temporary buffer owned by the garbage collector for RE2's
+     * matches as both matching without the GVL and creating the
+     * RE2::MatchData can raise (e.g. Thread#raise, Thread#kill, Timeout),
+     * which would leak anything we had to free ourselves.
+     */
+    static_assert(std::is_trivially_destructible<re2::StringPiece>::value,
+        "re2::StringPiece must not need destroying");
+    VALUE matches_buffer;
+    re2::StringPiece *matches = ALLOCV_N(re2::StringPiece, matches_buffer, n);
+    for (int i = 0; i < n; ++i) {
+      new (&matches[i]) re2::StringPiece();
     }
 
     bool matched = re2_match_without_gvl(
-        p->pattern, text, startpos, endpos, anchor, matches, n);
-    RB_GC_GUARD(text);
+        p->pattern, subject, startpos, endpos, anchor, matches, n);
+    VALUE matchdata = Qnil;
 
     if (matched) {
-      VALUE matchdata = rb_class_new_instance(0, 0, re2_cMatchData);
+      /* Only keep byte offsets as RE2's pointers into the subject are not
+       * safe to hold on to, see re2_match_range. Work them out before
+       * creating the RE2::MatchData as that runs Ruby (e.g. a custom
+       * RE2::MatchData#initialize) which must not see the pointers.
+       */
+      VALUE ranges_buffer;
+      re2_match_range *ranges = ALLOCV_N(re2_match_range, ranges_buffer, n);
+      const char *subject_ptr = RSTRING_PTR(subject);
+
+      for (int i = 0; i < n; ++i) {
+        if (matches[i].data() == nullptr) {
+          ranges[i].start = -1;
+          ranges[i].length = 0;
+        } else {
+          ranges[i].start = matches[i].data() - subject_ptr;
+          ranges[i].length = static_cast<long>(matches[i].size());
+        }
+      }
+
+      matchdata = rb_class_new_instance(0, 0, re2_cMatchData);
       TypedData_Get_Struct(matchdata, re2_matchdata, &re2_matchdata_data_type, m);
 
+      /* Allocate before changing anything as this raises if out of memory.
+       * Nothing below can raise.
+       */
+      re2_match_range *own_ranges = ALLOC_N(re2_match_range, n);
+      MEMCPY(own_ranges, ranges, re2_match_range, n);
+      ALLOCV_END(ranges_buffer);
+
+      /* Free any matches copied in by a custom RE2::MatchData#initialize. */
+      xfree(m->matches);
+      m->matches = own_ranges;
+      m->number_of_matches = n;
       RB_OBJ_WRITE(matchdata, &m->regexp, self);
       RB_OBJ_WRITE(matchdata, &m->text, text);
-      m->matches = matches;
-      m->number_of_matches = n;
-
-      return matchdata;
-    } else {
-      delete[] matches;
-
-      return Qnil;
     }
+
+    ALLOCV_END(matches_buffer);
+    RB_GC_GUARD(subject);
+    RB_GC_GUARD(text);
+
+    return matchdata;
   }
 }
 
@@ -2118,7 +2221,7 @@ static VALUE re2_regexp_match_p(const VALUE self, VALUE text) {
     text = rb_sym2str(text);
   }
   StringValue(text);
-  text = rb_str_new_frozen(text);
+  text = re2_nogvl_str_new_frozen(text);
 
   re2_pattern *p = unwrap_re2_regexp(self);
   bool matched = re2_match_without_gvl(
@@ -2145,7 +2248,7 @@ static VALUE re2_regexp_full_match_p(const VALUE self, VALUE text) {
     text = rb_sym2str(text);
   }
   StringValue(text);
-  text = rb_str_new_frozen(text);
+  text = re2_nogvl_str_new_frozen(text);
 
   re2_pattern *p = unwrap_re2_regexp(self);
   bool matched = re2_match_without_gvl(
@@ -2178,12 +2281,7 @@ static VALUE re2_regexp_scan(const VALUE self, VALUE text) {
 
   RB_OBJ_WRITE(scanner, &c->regexp, self);
   RB_OBJ_WRITE(scanner, &c->text, text);
-  c->input = new(std::nothrow) re2::StringPiece(
-      RSTRING_PTR(c->text), RSTRING_LEN(c->text));
-  if (c->input == nullptr) {
-    rb_raise(rb_eNoMemError,
-             "not enough memory to allocate StringPiece for input");
-  }
+  c->offset = 0;
 
   if (p->pattern->ok()) {
     c->number_of_capturing_groups = p->pattern->NumberOfCapturingGroups();
@@ -2250,42 +2348,48 @@ static VALUE re2_replace(VALUE, VALUE str, VALUE pattern,
     p = unwrap_re2_regexp(pattern);
   } else {
     StringValue(pattern);
-    pattern = rb_str_new_frozen(pattern);
+    pattern = re2_nogvl_str_new_frozen(pattern);
   }
   StringValue(rewrite);
-  rewrite = rb_str_new_frozen(rewrite);
+  rewrite = re2_nogvl_str_new_frozen(rewrite);
 
-  /* Take a copy of str so it can be modified in-place by RE2::Replace. */
-  std::string str_as_string(RSTRING_PTR(str), RSTRING_LEN(str));
+  VALUE result = Qnil;
+  int state;
 
-  nogvl_replace_arg arg;
-  arg.str = &str_as_string;
-  if (p) {
-    arg.pattern = p->pattern;
-  } else {
-    arg.pattern = nullptr;
-    arg.string_pattern = re2::StringPiece(
-        RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+  {
+    /* Take a copy of str so it can be modified in-place by RE2::Replace. */
+    std::string str_as_string(RSTRING_PTR(str), RSTRING_LEN(str));
+
+    nogvl_replace_arg arg;
+    arg.str = &str_as_string;
+    if (p) {
+      arg.pattern = p->pattern;
+    } else {
+      arg.pattern = nullptr;
+      arg.string_pattern = re2::StringPiece(
+          RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+    }
+    arg.rewrite = re2::StringPiece(
+        RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
+
+    state = re2_call_without_gvl(nogvl_replace, &arg);
+
+    if (state == 0) {
+      result = encoded_str_new(str_as_string.data(), str_as_string.size(),
+          p ? p->pattern->options().encoding()
+            : RE2::Options::EncodingUTF8);
+    }
   }
-  arg.rewrite = re2::StringPiece(
-      RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
-
-#ifdef _WIN32
-  nogvl_replace(&arg);
-#else
-  rb_thread_call_without_gvl(nogvl_replace, &arg, NULL, NULL);
-#endif
 
   RB_GC_GUARD(rewrite);
   RB_GC_GUARD(pattern);
 
-  if (p) {
-    return encoded_str_new(str_as_string.data(), str_as_string.size(),
-        p->pattern->options().encoding());
-  } else {
-    return encoded_str_new(str_as_string.data(), str_as_string.size(),
-        RE2::Options::EncodingUTF8);
+  /* Carry on raising now the copy of str has been destroyed. */
+  if (state) {
+    rb_jump_tag(state);
   }
+
+  return result;
 }
 
 /*
@@ -2322,44 +2426,50 @@ static VALUE re2_global_replace(VALUE, VALUE str, VALUE pattern,
     p = unwrap_re2_regexp(pattern);
   } else {
     StringValue(pattern);
-    pattern = rb_str_new_frozen(pattern);
+    pattern = re2_nogvl_str_new_frozen(pattern);
   }
   StringValue(rewrite);
-  rewrite = rb_str_new_frozen(rewrite);
+  rewrite = re2_nogvl_str_new_frozen(rewrite);
 
-  /* Take a copy of str so it can be modified in-place by
-   * RE2::GlobalReplace.
-   */
-  std::string str_as_string(RSTRING_PTR(str), RSTRING_LEN(str));
+  VALUE result = Qnil;
+  int state;
 
-  nogvl_replace_arg arg;
-  arg.str = &str_as_string;
-  if (p) {
-    arg.pattern = p->pattern;
-  } else {
-    arg.pattern = nullptr;
-    arg.string_pattern = re2::StringPiece(
-        RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+  {
+    /* Take a copy of str so it can be modified in-place by
+     * RE2::GlobalReplace.
+     */
+    std::string str_as_string(RSTRING_PTR(str), RSTRING_LEN(str));
+
+    nogvl_replace_arg arg;
+    arg.str = &str_as_string;
+    if (p) {
+      arg.pattern = p->pattern;
+    } else {
+      arg.pattern = nullptr;
+      arg.string_pattern = re2::StringPiece(
+          RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+    }
+    arg.rewrite = re2::StringPiece(
+        RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
+
+    state = re2_call_without_gvl(nogvl_global_replace, &arg);
+
+    if (state == 0) {
+      result = encoded_str_new(str_as_string.data(), str_as_string.size(),
+          p ? p->pattern->options().encoding()
+            : RE2::Options::EncodingUTF8);
+    }
   }
-  arg.rewrite = re2::StringPiece(
-      RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
-
-#ifdef _WIN32
-  nogvl_global_replace(&arg);
-#else
-  rb_thread_call_without_gvl(nogvl_global_replace, &arg, NULL, NULL);
-#endif
 
   RB_GC_GUARD(rewrite);
   RB_GC_GUARD(pattern);
 
-  if (p) {
-    return encoded_str_new(str_as_string.data(), str_as_string.size(),
-        p->pattern->options().encoding());
-  } else {
-    return encoded_str_new(str_as_string.data(), str_as_string.size(),
-        RE2::Options::EncodingUTF8);
+  /* Carry on raising now the copy of str has been destroyed. */
+  if (state) {
+    rb_jump_tag(state);
   }
+
+  return result;
 }
 
 /*
@@ -2393,49 +2503,55 @@ static VALUE re2_extract(VALUE, VALUE text, VALUE pattern,
    * memory, and later coercions cannot mutate earlier strings.
    */
   StringValue(text);
-  text = rb_str_new_frozen(text);
+  text = re2_nogvl_str_new_frozen(text);
   if (rb_obj_is_kind_of(pattern, re2_cRegexp)) {
     p = unwrap_re2_regexp(pattern);
   } else {
     StringValue(pattern);
-    pattern = rb_str_new_frozen(pattern);
+    pattern = re2_nogvl_str_new_frozen(pattern);
   }
   StringValue(rewrite);
-  rewrite = rb_str_new_frozen(rewrite);
+  rewrite = re2_nogvl_str_new_frozen(rewrite);
 
-  std::string out;
+  VALUE result = Qnil;
+  int state;
 
-  nogvl_extract_arg arg;
-  arg.text = re2::StringPiece(RSTRING_PTR(text), RSTRING_LEN(text));
-  if (p) {
-    arg.pattern = p->pattern;
-  } else {
-    arg.pattern = nullptr;
-    arg.string_pattern = re2::StringPiece(
-        RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+  {
+    std::string out;
+
+    nogvl_extract_arg arg;
+    arg.text = re2::StringPiece(RSTRING_PTR(text), RSTRING_LEN(text));
+    if (p) {
+      arg.pattern = p->pattern;
+    } else {
+      arg.pattern = nullptr;
+      arg.string_pattern = re2::StringPiece(
+          RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+    }
+    arg.rewrite = re2::StringPiece(
+        RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
+    arg.out = &out;
+    arg.extracted = false;
+
+    state = re2_call_without_gvl(nogvl_extract, &arg);
+
+    if (state == 0 && arg.extracted) {
+      result = encoded_str_new(out.data(), out.size(),
+          p ? p->pattern->options().encoding()
+            : RE2::Options::EncodingUTF8);
+    }
   }
-  arg.rewrite = re2::StringPiece(
-      RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
-  arg.out = &out;
-  arg.extracted = false;
-
-#ifdef _WIN32
-  nogvl_extract(&arg);
-#else
-  rb_thread_call_without_gvl(nogvl_extract, &arg, NULL, NULL);
-#endif
 
   RB_GC_GUARD(text);
   RB_GC_GUARD(rewrite);
   RB_GC_GUARD(pattern);
 
-  if (arg.extracted) {
-    return encoded_str_new(out.data(), out.size(),
-        p ? p->pattern->options().encoding()
-          : RE2::Options::EncodingUTF8);
-  } else {
-    return Qnil;
+  /* Carry on raising now the output string has been destroyed. */
+  if (state) {
+    rb_jump_tag(state);
   }
+
+  return result;
 }
 
 /*
@@ -2633,8 +2749,11 @@ static VALUE re2_set_add(VALUE self, VALUE pattern) {
   }
 
   if (index < 0) {
+    /* Pass msg itself, not a pointer into it, so it is kept alive while the
+     * exception message is built.
+     */
     rb_raise(rb_eArgError,
-             "str rejected by RE2::Set->Add(): %s", RSTRING_PTR(msg));
+             "str rejected by RE2::Set->Add(): %" PRIsVALUE, msg);
   }
 
   return INT2FIX(index);
@@ -2758,7 +2877,7 @@ static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
   rb_scan_args(argc, argv, "11", &str, &options);
 
   StringValue(str);
-  str = rb_str_new_frozen(str);
+  str = re2_nogvl_str_new_frozen(str);
 
   re2_set *s = unwrap_re2_set(self);
 
@@ -2771,87 +2890,77 @@ static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
     }
   }
 
-  std::vector<int> v;
-
   if (raise_exception) {
 #ifdef HAVE_ERROR_INFO_ARGUMENT
     /* RE2::Set::Match dereferences a null program after a failed Compile. */
     if (!s->compiled) {
       rb_raise(re2_eSetMatchError, "#match must not be called before #compile");
     }
-
-    RE2::Set::ErrorInfo e;
-    nogvl_set_match_arg arg;
-    arg.set = s->set;
-    arg.text = re2::StringPiece(RSTRING_PTR(str), RSTRING_LEN(str));
-    arg.v = &v;
-    arg.error_info = &e;
-    arg.matched = false;
-
-#ifdef _WIN32
-    nogvl_set_match(&arg);
-#else
-    rb_thread_call_without_gvl(nogvl_set_match, &arg, NULL, NULL);
-#endif
-    RB_GC_GUARD(str);
-
-    bool match_failed = !arg.matched;
-    VALUE result = rb_ary_new2(v.size());
-
-    if (match_failed) {
-      switch (e.kind) {
-        case RE2::Set::kNoError:
-          break;
-        case RE2::Set::kNotCompiled:
-          rb_raise(re2_eSetMatchError, "#match must not be called before #compile");
-        case RE2::Set::kOutOfMemory:
-          rb_raise(re2_eSetMatchError, "The DFA ran out of memory");
-        case RE2::Set::kInconsistent:
-          rb_raise(re2_eSetMatchError, "RE2::Prog internal error");
-        default:  // Just in case a future version of libre2 adds new ErrorKinds
-          rb_raise(re2_eSetMatchError, "Unknown RE2::Set::ErrorKind: %d", e.kind);
-      }
-    } else {
-      for (int index : v) {
-        rb_ary_push(result, INT2FIX(index));
-      }
-    }
-
-    return result;
 #else
     rb_raise(re2_eSetUnsupportedError, "current version of RE2::Set::Match() does not output error information, :exception option can only be set to false");
 #endif
-  } else {
-    if (!s->compiled) {
-      return rb_ary_new();
-    }
+  } else if (!s->compiled) {
+    return rb_ary_new();
+  }
+
+#ifdef HAVE_ERROR_INFO_ARGUMENT
+  RE2::Set::ErrorInfo e;
+#endif
+  VALUE result = Qnil;
+  bool matched = false;
+  int state;
+
+  {
+    std::vector<int> v;
 
     nogvl_set_match_arg arg;
     arg.set = s->set;
     arg.text = re2::StringPiece(RSTRING_PTR(str), RSTRING_LEN(str));
     arg.v = &v;
 #ifdef HAVE_ERROR_INFO_ARGUMENT
-    arg.error_info = nullptr;
+    arg.error_info = raise_exception ? &e : nullptr;
 #endif
     arg.matched = false;
 
-#ifdef _WIN32
-    nogvl_set_match(&arg);
-#else
-    rb_thread_call_without_gvl(nogvl_set_match, &arg, NULL, NULL);
-#endif
-    RB_GC_GUARD(str);
+    state = re2_call_without_gvl(nogvl_set_match, &arg);
+    matched = arg.matched;
 
-    VALUE result = rb_ary_new2(v.size());
+    if (state == 0) {
+      result = rb_ary_new2(v.size());
 
-    if (arg.matched) {
-      for (int index : v) {
-        rb_ary_push(result, INT2FIX(index));
+      if (matched) {
+        for (int index : v) {
+          rb_ary_push(result, INT2FIX(index));
+        }
       }
     }
-
-    return result;
   }
+
+  RB_GC_GUARD(str);
+
+  /* Carry on raising now the vector of matches has been destroyed. */
+  if (state) {
+    rb_jump_tag(state);
+  }
+
+#ifdef HAVE_ERROR_INFO_ARGUMENT
+  if (raise_exception && !matched) {
+    switch (e.kind) {
+      case RE2::Set::kNoError:
+        break;
+      case RE2::Set::kNotCompiled:
+        rb_raise(re2_eSetMatchError, "#match must not be called before #compile");
+      case RE2::Set::kOutOfMemory:
+        rb_raise(re2_eSetMatchError, "The DFA ran out of memory");
+      case RE2::Set::kInconsistent:
+        rb_raise(re2_eSetMatchError, "RE2::Prog internal error");
+      default:  // Just in case a future version of libre2 adds new ErrorKinds
+        rb_raise(re2_eSetMatchError, "Unknown RE2::Set::ErrorKind: %d", e.kind);
+    }
+  }
+#endif
+
+  return result;
 }
 
 extern "C" void Init_re2(void) {

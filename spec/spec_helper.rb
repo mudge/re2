@@ -12,7 +12,35 @@ class StringLike
   end
 end
 
+# To test passing frozen strings whose buffer Ruby can still replace: calling
+# String#dedup on a frozen instance of a String subclass swaps its buffer for
+# that of an existing interned string with the same contents and frees the
+# original.
+class StringSubclass < String
+  def self.frozen_with_replaceable_buffer(contents)
+    new.force_encoding(contents.encoding).concat(contents).freeze
+  end
+end
+
+module ThreadHelpers
+  # Runs the given block repeatedly in a new thread, raises an exception in
+  # that thread as Timeout would and returns the thread.
+  def interrupt_thread_running(&block)
+    started = Queue.new
+    thread = Thread.new do
+      Thread.current.report_on_exception = false
+      started << true
+      loop(&block)
+    end
+    started.pop
+    thread.raise(RuntimeError, "interrupted")
+    thread
+  end
+end
+
 RSpec.configure do |config|
+  config.include ThreadHelpers
+
   config.expect_with :rspec do |expectations|
     expectations.include_chain_clauses_in_custom_matcher_descriptions = true
   end

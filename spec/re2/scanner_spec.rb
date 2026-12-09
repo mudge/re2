@@ -113,6 +113,15 @@ RSpec.describe RE2::Scanner do
 
       expect(scanner.scan).to eq(["foo"])
     end
+
+    it "replaces the contents of an existing scanner" do
+      scanner = RE2::Regexp.new('(\w+)').scan("foo bar")
+      other = RE2::Regexp.new('(\d)(\d)').scan("12 34")
+      other.scan
+      scanner.send(:initialize_copy, other)
+
+      expect(scanner.scan).to eq(["3", "4"])
+    end
   end
 
   describe "#scan" do
@@ -333,6 +342,29 @@ RSpec.describe RE2::Scanner do
     it "raises an error when called on an uninitialized object" do
       expect { described_class.allocate.scan }.to raise_error(TypeError, /uninitialized RE2::Scanner/)
     end
+  end
+
+  it "is unaffected by Ruby replacing the buffer of the string", :aggregate_failures do
+    contents = "#{'x' * 100} alice=123 bob=456 #{'y' * 3000} carol=789"
+    interned = -contents.dup
+    string = StringSubclass.frozen_with_replaceable_buffer(contents)
+    scanner = RE2::Regexp.new('(\w+)=(\d+)').scan(string)
+
+    expect(scanner.scan).to eq(["alice", "123"])
+
+    # Swap the buffer of string for that of interned, freeing the original.
+    string.dedup
+
+    expect(scanner.string).to equal(string)
+    expect(scanner.scan).to eq(["bob", "456"])
+    expect(scanner.dup.scan).to eq(["carol", "789"])
+    expect(scanner.scan).to eq(["carol", "789"])
+    expect(scanner.scan).to be_nil
+
+    scanner.rewind
+
+    expect(scanner.scan).to eq(["alice", "123"])
+    expect(interned).to eq(contents)
   end
 
   it "is enumerable" do

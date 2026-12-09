@@ -292,6 +292,25 @@ RSpec.describe RE2::Set do
 
       expect(threads.map(&:value)).to all(eq([0, 1, 2]))
     end
+
+    it "supports matching against a frozen String subclass" do
+      set = RE2::Set.new
+      set.add("abc")
+      set.add("def")
+      set.compile
+
+      expect(set.match(StringSubclass.new("abcdef").freeze, exception: false)).to eq([0, 1])
+    end
+
+    it "raises an exception sent to the thread while matching" do
+      text = "a" * 100_000
+      set = RE2::Set.new
+      set.add("b")
+      set.compile
+      thread = interrupt_thread_running { set.match(text, exception: false) }
+
+      expect { thread.join }.to raise_error(RuntimeError, "interrupted")
+    end
   end
 
   describe "#size" do
