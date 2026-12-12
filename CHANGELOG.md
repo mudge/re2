@@ -33,8 +33,8 @@ releases](https://github.com/mudge/re2/releases) for this project.
   byte offsets instead of pointers into the string. Thanks to @stanhu for
   reporting and contributing a fix for this.
 - Fix memory leaks when a thread is interrupted (e.g. by Timeout or
-  Thread#raise) during RE2::Regexp#match or RE2.replace. Thanks to @stanhu for
-  reporting and contributing a fix for these.
+  Thread#raise) during RE2::Regexp#match, RE2.replace or RE2.global_replace.
+  Thanks to @stanhu for reporting and contributing a fix for these.
 
 ## [2.29.0] - 2026-11-09
 ### Added
