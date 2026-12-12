@@ -648,6 +648,10 @@ static VALUE re2_scanner_scan(VALUE self) {
 }
 
 static re2_match_range *re2_matchdata_find_match(VALUE idx, const VALUE self) {
+  if (!RB_INTEGER_TYPE_P(idx) && !SYMBOL_P(idx)) {
+    StringValue(idx);
+  }
+
   re2_matchdata *m = unwrap_re2_matchdata(self);
   re2_pattern *p = unwrap_re2_regexp(m->regexp);
 
@@ -656,10 +660,6 @@ static re2_match_range *re2_matchdata_find_match(VALUE idx, const VALUE self) {
   if (RB_INTEGER_TYPE_P(idx)) {
     id = NUM2INT(idx);
   } else {
-    if (!SYMBOL_P(idx)) {
-      StringValue(idx);
-    }
-
     const auto& groups = p->pattern->NamedCapturingGroups();
     auto search = groups.find(group_name(idx));
 

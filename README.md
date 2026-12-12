@@ -473,8 +473,8 @@ Alternatively, you can set the `RE2_USE_SYSTEM_LIBRARIES` environment variable i
   C++11 support.
 * Thanks to [Stan Hu](https://github.com/stanhu) for reporting a bug with empty
   patterns and `RE2::Regexp#scan`, contributing support for libre2.11
-  (2023-07-01) and for vendoring RE2 and abseil and compiling native gems in
-  2.0.
+  (2023-07-01), for vendoring RE2 and abseil and compiling native gems in
+  2.0, and for auditing the extension's memory access.
 * Thanks to [Sebastian Reitenbach](https://github.com/buzzdeee) for reporting
   the deprecation and removal of the `utf8` encoding option in RE2.
 * Thanks to [Sergio Medina](https://github.com/serch) for reporting a bug when

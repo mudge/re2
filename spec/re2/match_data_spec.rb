@@ -493,6 +493,19 @@ RSpec.describe RE2::MatchData do
       expect(md.string[md.begin(0)..-1]).to eq('woohoo' * 5)
     end
 
+    it "supports a name that replaces the match data when coerced" do
+      md = RE2::Regexp.new('(?P<a>x)(?P<b>y)').match("xy")
+      other = RE2::Regexp.new('(?P<b>z)').match("xyz")
+      name = Object.new
+      name.define_singleton_method(:to_str) do
+        md.send(:initialize_copy, other)
+
+        "b"
+      end
+
+      expect(md.begin(name)).to eq(2)
+    end
+
     it "raises an error when called on an uninitialized object" do
       expect { described_class.allocate.begin(0) }.to raise_error(TypeError, /uninitialized RE2::MatchData/)
     end
