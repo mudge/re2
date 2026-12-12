@@ -32,9 +32,9 @@ releases](https://github.com/mudge/re2/releases) for this project.
   calling String#dedup on a frozen instance of a String subclass. It now stores
   byte offsets instead of pointers into the string. Thanks to @stanhu for
   reporting and contributing a fix for this.
-- Fix a memory leak when a thread is interrupted (e.g. by Timeout or
-  Thread#raise) during RE2::Regexp#match. Thanks to @stanhu for reporting and
-  contributing a fix for this.
+- Fix memory leaks when a thread is interrupted (e.g. by Timeout or
+  Thread#raise) during RE2::Regexp#match or RE2.replace. Thanks to @stanhu for
+  reporting and contributing a fix for these.
 
 ## [2.29.0] - 2026-11-09
 ### Added

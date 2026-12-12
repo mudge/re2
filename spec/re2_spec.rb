@@ -113,6 +113,12 @@ RSpec.describe RE2 do
 
       expect(threads.map(&:value)).to all(eq("two one"))
     end
+
+    it "raises a timeout that interrupts it" do
+      text = "a" * 1_000_000
+
+      expect { Timeout.timeout(0.001) { loop { RE2.replace(text, "b", "c") } } }.to raise_error(Timeout::Error)
+    end
   end
 
   describe ".Replace" do

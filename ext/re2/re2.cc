@@ -104,6 +104,32 @@ static bool re2_match_without_gvl(
   return arg.matched;
 }
 
+struct nogvl_call {
+  void *(*func)(void *);
+  void *arg;
+};
+
+static VALUE nogvl_call_run(VALUE ptr) {
+  auto *call = reinterpret_cast<nogvl_call *>(ptr);
+
+#ifdef _WIN32
+  call->func(call->arg);
+#else
+  rb_thread_call_without_gvl(call->func, call->arg, NULL, NULL);
+#endif
+
+  return Qnil;
+}
+
+static int re2_protect_without_gvl(void *(*func)(void *), void *arg) {
+  nogvl_call call = {func, arg};
+  int state;
+
+  rb_protect(nogvl_call_run, reinterpret_cast<VALUE>(&call), &state);
+
+  return state;
+}
+
 struct nogvl_set_match_arg {
   const RE2::Set *set;
   re2::StringPiece text;
@@ -2225,37 +2251,42 @@ static VALUE re2_replace(VALUE, VALUE str, VALUE pattern,
   StringValue(rewrite);
   rewrite = rb_str_new_frozen(rewrite);
 
-  /* Take a copy of str so it can be modified in-place by RE2::Replace. */
-  std::string str_as_string(RSTRING_PTR(str), RSTRING_LEN(str));
+  VALUE result = Qnil;
+  int state;
 
-  nogvl_replace_arg arg;
-  arg.str = &str_as_string;
-  if (p) {
-    arg.pattern = p->pattern;
-  } else {
-    arg.pattern = nullptr;
-    arg.string_pattern = re2::StringPiece(
-        RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+  {
+    /* Take a copy of str so it can be modified in-place by RE2::Replace. */
+    std::string str_as_string(RSTRING_PTR(str), RSTRING_LEN(str));
+
+    nogvl_replace_arg arg;
+    arg.str = &str_as_string;
+    if (p) {
+      arg.pattern = p->pattern;
+    } else {
+      arg.pattern = nullptr;
+      arg.string_pattern = re2::StringPiece(
+          RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+    }
+    arg.rewrite = re2::StringPiece(
+        RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
+
+    state = re2_protect_without_gvl(nogvl_replace, &arg);
+
+    if (!state) {
+      result = encoded_str_new(str_as_string.data(), str_as_string.size(),
+          p ? p->pattern->options().encoding()
+            : RE2::Options::EncodingUTF8);
+    }
   }
-  arg.rewrite = re2::StringPiece(
-      RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
-
-#ifdef _WIN32
-  nogvl_replace(&arg);
-#else
-  rb_thread_call_without_gvl(nogvl_replace, &arg, NULL, NULL);
-#endif
 
   RB_GC_GUARD(rewrite);
   RB_GC_GUARD(pattern);
 
-  if (p) {
-    return encoded_str_new(str_as_string.data(), str_as_string.size(),
-        p->pattern->options().encoding());
-  } else {
-    return encoded_str_new(str_as_string.data(), str_as_string.size(),
-        RE2::Options::EncodingUTF8);
+  if (state) {
+    rb_jump_tag(state);
   }
+
+  return result;
 }
 
 /*
