@@ -99,6 +99,35 @@ RSpec.describe RE2::MatchData do
       expect(a.map(&:encoding)).to all eq(Encoding::ISO_8859_1)
     end
 
+    it "returns the matches after the text is deduplicated and its memory reused" do
+      _interned = -("alice=123 " + "x" * 1000)
+      text = Class.new(String).new("alice=123 ").concat("x" * 1000).freeze
+      md = RE2::Regexp.new('(\w+)=(\d+)').match(text)
+
+      # Cause text's buffer to be changed to _interned's and then replace the
+      # old buffer's contents with zs
+      text.dedup
+      _reused = "z" * text.bytesize
+
+      expect(md.to_a).to eq(["alice=123", "alice", "123"])
+    end
+
+    it "returns the matches when the text is deduplicated while creating the match data" do
+      _interned = -("alice=123 " + "x" * 1000)
+      text = Class.new(String).new("alice=123 ").concat("x" * 1000).freeze
+
+      # Cause text's buffer to be changed to _interned's
+      described_class.define_method(:initialize) { text.dedup }
+
+      begin
+        md = RE2::Regexp.new('(\w+)=(\d+)').match(text)
+      ensure
+        described_class.remove_method(:initialize)
+      end
+
+      expect(md.to_a).to eq(["alice=123", "alice", "123"])
+    end
+
     it "raises an error when called on an uninitialized object" do
       expect { described_class.allocate.to_a }.to raise_error(TypeError, /uninitialized RE2::MatchData/)
     end

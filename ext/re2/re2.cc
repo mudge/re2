@@ -28,7 +28,12 @@ typedef struct {
 } re2_pattern;
 
 typedef struct {
-  re2::StringPiece *matches;
+  long start;
+  long length;
+} re2_match_range;
+
+typedef struct {
+  re2_match_range *matches;
   int number_of_matches;
   VALUE regexp, text;
 } re2_matchdata;
@@ -264,8 +269,8 @@ static void re2_matchdata_mark(void *ptr) {
   re2_matchdata *m = static_cast<re2_matchdata *>(ptr);
   rb_gc_mark_movable(m->regexp);
 
-  /* Text must not be movable because StringPiece matches hold pointers into
-   * its underlying buffer; moving the string would invalidate them.
+  /* Text must not be movable because we read from its underlying buffer
+   * while allocating strings; moving the string would invalidate the pointer.
    */
   rb_gc_mark(m->text);
 }
@@ -646,7 +651,7 @@ static VALUE re2_scanner_scan(VALUE self) {
   }
 }
 
-static re2::StringPiece *re2_matchdata_find_match(VALUE idx, const VALUE self) {
+static re2_match_range *re2_matchdata_find_match(VALUE idx, const VALUE self) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
   re2_pattern *p = unwrap_re2_regexp(m->regexp);
 
@@ -670,9 +675,9 @@ static re2::StringPiece *re2_matchdata_find_match(VALUE idx, const VALUE self) {
   }
 
   if (id >= 0 && id < m->number_of_matches) {
-    re2::StringPiece *match = &m->matches[id];
+    re2_match_range *match = &m->matches[id];
 
-    if (match->data() != nullptr) {
+    if (match->start >= 0) {
       return match;
     }
   }
@@ -710,12 +715,12 @@ static VALUE re2_matchdata_size(const VALUE self) {
 static VALUE re2_matchdata_begin(const VALUE self, VALUE n) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
 
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  long offset = match->data() - RSTRING_PTR(m->text);
+  long offset = match->start;
 
   return LONG2NUM(rb_str_sublen(m->text, offset));
 }
@@ -735,12 +740,12 @@ static VALUE re2_matchdata_begin(const VALUE self, VALUE n) {
 static VALUE re2_matchdata_end(const VALUE self, VALUE n) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
 
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  long offset = (match->data() - RSTRING_PTR(m->text)) + match->size();
+  long offset = match->start + match->length;
 
   return LONG2NUM(rb_str_sublen(m->text, offset));
 }
@@ -761,12 +766,12 @@ static VALUE re2_matchdata_pre_match(const VALUE self) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
   re2_pattern *p = unwrap_re2_regexp(m->regexp);
 
-  re2::StringPiece *match = &m->matches[0];
-  if (match->data() == nullptr) {
+  re2_match_range *match = &m->matches[0];
+  if (match->start < 0) {
     return Qnil;
   }
 
-  long offset = match->data() - RSTRING_PTR(m->text);
+  long offset = match->start;
 
   return encoded_str_new(RSTRING_PTR(m->text), offset,
       p->pattern->options().encoding());
@@ -788,12 +793,12 @@ static VALUE re2_matchdata_post_match(const VALUE self) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
   re2_pattern *p = unwrap_re2_regexp(m->regexp);
 
-  re2::StringPiece *match = &m->matches[0];
-  if (match->data() == nullptr) {
+  re2_match_range *match = &m->matches[0];
+  if (match->start < 0) {
     return Qnil;
   }
 
-  long start = (match->data() - RSTRING_PTR(m->text)) + match->size();
+  long start = match->start + match->length;
   long remaining = RSTRING_LEN(m->text) - start;
 
   return encoded_str_new(RSTRING_PTR(m->text) + start, remaining,
@@ -815,13 +820,13 @@ static VALUE re2_matchdata_post_match(const VALUE self) {
 static VALUE re2_matchdata_offset(const VALUE self, VALUE n) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
 
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  long start = match->data() - RSTRING_PTR(m->text);
-  long end_pos = start + match->size();
+  long start = match->start;
+  long end_pos = start + match->length;
 
   VALUE array = rb_ary_new2(2);
   rb_ary_push(array, LONG2NUM(rb_str_sublen(m->text, start)));
@@ -844,14 +849,12 @@ static VALUE re2_matchdata_offset(const VALUE self, VALUE n) {
  *   m.begin(0)     #=> 4
  */
 static VALUE re2_matchdata_bytebegin(const VALUE self, VALUE n) {
-  re2_matchdata *m = unwrap_re2_matchdata(self);
-
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  return LONG2NUM(match->data() - RSTRING_PTR(m->text));
+  return LONG2NUM(match->start);
 }
 
 /*
@@ -868,14 +871,12 @@ static VALUE re2_matchdata_bytebegin(const VALUE self, VALUE n) {
  *   m.end(0)     #=> 8
  */
 static VALUE re2_matchdata_byteend(const VALUE self, VALUE n) {
-  re2_matchdata *m = unwrap_re2_matchdata(self);
-
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  return LONG2NUM((match->data() - RSTRING_PTR(m->text)) + match->size());
+  return LONG2NUM(match->start + match->length);
 }
 
 /*
@@ -893,18 +894,14 @@ static VALUE re2_matchdata_byteend(const VALUE self, VALUE n) {
  *   m.offset(0)     #=> [4, 8]
  */
 static VALUE re2_matchdata_byteoffset(const VALUE self, VALUE n) {
-  re2_matchdata *m = unwrap_re2_matchdata(self);
-
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  long start = match->data() - RSTRING_PTR(m->text);
-
   VALUE array = rb_ary_new2(2);
-  rb_ary_push(array, LONG2NUM(start));
-  rb_ary_push(array, LONG2NUM(start + match->size()));
+  rb_ary_push(array, LONG2NUM(match->start));
+  rb_ary_push(array, LONG2NUM(match->start + match->length));
 
   return array;
 }
@@ -925,13 +922,13 @@ static VALUE re2_matchdata_byteoffset(const VALUE self, VALUE n) {
 static VALUE re2_matchdata_match_length(const VALUE self, VALUE n) {
   re2_matchdata *m = unwrap_re2_matchdata(self);
 
-  re2::StringPiece *match = re2_matchdata_find_match(n, self);
+  re2_match_range *match = re2_matchdata_find_match(n, self);
   if (match == nullptr) {
     return Qnil;
   }
 
-  long start = match->data() - RSTRING_PTR(m->text);
-  long end_pos = start + match->size();
+  long start = match->start;
+  long end_pos = start + match->length;
   long char_len = rb_str_sublen(m->text, end_pos) - rb_str_sublen(m->text, start);
 
   return LONG2NUM(char_len);
@@ -990,12 +987,13 @@ static VALUE re2_matchdata_to_a(const VALUE self) {
 
   VALUE array = rb_ary_new2(m->number_of_matches);
   for (int i = 0; i < m->number_of_matches; ++i) {
-    re2::StringPiece *match = &m->matches[i];
+    re2_match_range *match = &m->matches[i];
 
-    if (match->data() == nullptr) {
+    if (match->start < 0) {
       rb_ary_push(array, Qnil);
     } else {
-      rb_ary_push(array, encoded_str_new(match->data(), match->size(),
+      rb_ary_push(array, encoded_str_new(
+            RSTRING_PTR(m->text) + match->start, match->length,
             p->pattern->options().encoding()));
     }
   }
@@ -1010,12 +1008,13 @@ static VALUE re2_matchdata_nth_match(int nth, const VALUE self) {
   if (nth < 0 || nth >= m->number_of_matches) {
     return Qnil;
   } else {
-    re2::StringPiece *match = &m->matches[nth];
+    re2_match_range *match = &m->matches[nth];
 
-    if (match->data() == nullptr) {
+    if (match->start < 0) {
       return Qnil;
     } else {
-      return encoded_str_new(match->data(), match->size(),
+      return encoded_str_new(
+          RSTRING_PTR(m->text) + match->start, match->length,
           p->pattern->options().encoding());
     }
   }
@@ -1176,12 +1175,13 @@ static VALUE re2_matchdata_deconstruct(const VALUE self) {
 
   VALUE array = rb_ary_new2(m->number_of_matches - 1);
   for (int i = 1; i < m->number_of_matches; ++i) {
-    re2::StringPiece *match = &m->matches[i];
+    re2_match_range *match = &m->matches[i];
 
-    if (match->data() == nullptr) {
+    if (match->start < 0) {
       rb_ary_push(array, Qnil);
     } else {
-      rb_ary_push(array, encoded_str_new(match->data(), match->size(),
+      rb_ary_push(array, encoded_str_new(
+            RSTRING_PTR(m->text) + match->start, match->length,
             p->pattern->options().encoding()));
     }
   }
@@ -1369,27 +1369,20 @@ static VALUE re2_matchdata_initialize_copy(VALUE self, VALUE other) {
 
   TypedData_Get_Struct(self, re2_matchdata, &re2_matchdata_data_type, self_m);
 
-  if (self_m->matches) {
-    delete[] self_m->matches;
-    self_m->matches = nullptr;
+  re2_match_range *matches = new(std::nothrow) re2_match_range[other_m->number_of_matches];
+  if (matches == nullptr) {
+    rb_raise(rb_eNoMemError,
+             "not enough memory to allocate matches");
+  }
+  for (int i = 0; i < other_m->number_of_matches; ++i) {
+    matches[i] = other_m->matches[i];
   }
 
+  delete[] self_m->matches;
+  self_m->matches = matches;
   self_m->number_of_matches = other_m->number_of_matches;
   RB_OBJ_WRITE(self, &self_m->regexp, other_m->regexp);
   RB_OBJ_WRITE(self, &self_m->text, other_m->text);
-
-  if (other_m->matches) {
-    self_m->matches = new(std::nothrow) re2::StringPiece[other_m->number_of_matches];
-    if (self_m->matches == nullptr) {
-      rb_raise(rb_eNoMemError,
-               "not enough memory to allocate StringPiece for matches");
-    }
-    for (int i = 0; i < other_m->number_of_matches; ++i) {
-      self_m->matches[i] = other_m->matches[i];
-    }
-  } else {
-    self_m->matches = nullptr;
-  }
 
   return self;
 }
@@ -2079,6 +2072,7 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
                "not enough memory to allocate StringPieces for matches");
     }
 
+    const char *text_ptr = RSTRING_PTR(text);
     bool matched = re2_match_without_gvl(
         p->pattern, text, startpos, endpos, anchor, matches, n);
     RB_GC_GUARD(text);
@@ -2087,10 +2081,27 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
       VALUE matchdata = rb_class_new_instance(0, 0, re2_cMatchData);
       TypedData_Get_Struct(matchdata, re2_matchdata, &re2_matchdata_data_type, m);
 
+      m->matches = new(std::nothrow) re2_match_range[n];
+      if (m->matches == nullptr) {
+        delete[] matches;
+        rb_raise(rb_eNoMemError,
+                 "not enough memory to allocate matches");
+      }
+      m->number_of_matches = n;
       RB_OBJ_WRITE(matchdata, &m->regexp, self);
       RB_OBJ_WRITE(matchdata, &m->text, text);
-      m->matches = matches;
-      m->number_of_matches = n;
+
+      for (int i = 0; i < n; ++i) {
+        if (matches[i].data() == nullptr) {
+          m->matches[i].start = -1;
+          m->matches[i].length = 0;
+        } else {
+          m->matches[i].start = matches[i].data() - text_ptr;
+          m->matches[i].length = matches[i].size();
+        }
+      }
+
+      delete[] matches;
 
       return matchdata;
     } else {
