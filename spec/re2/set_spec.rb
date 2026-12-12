@@ -275,6 +275,15 @@ RSpec.describe RE2::Set do
       expect(set.match(StringLike.new("abcdef"), exception: false)).to contain_exactly(0)
     end
 
+    it "raises a timeout that interrupts it" do
+      set = RE2::Set.new
+      set.add("a")
+      set.compile
+      text = "a" * 1_000_000
+
+      expect { Timeout.timeout(0.001) { loop { set.match(text, exception: false) } } }.to raise_error(Timeout::Error)
+    end
+
     it "raises an error when called on an uninitialized object" do
       expect { described_class.allocate.match("foo") }.to raise_error(TypeError, /uninitialized RE2::Set/)
     end

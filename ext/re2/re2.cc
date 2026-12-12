@@ -137,19 +137,18 @@ struct nogvl_set_match_arg {
 #ifdef HAVE_ERROR_INFO_ARGUMENT
   RE2::Set::ErrorInfo *error_info;
 #endif
-  bool matched;
 };
 
 static void *nogvl_set_match(void *ptr) {
   auto *arg = static_cast<nogvl_set_match_arg *>(ptr);
 #ifdef HAVE_ERROR_INFO_ARGUMENT
   if (arg->error_info) {
-    arg->matched = arg->set->Match(arg->text, arg->v, arg->error_info);
+    arg->set->Match(arg->text, arg->v, arg->error_info);
   } else {
-    arg->matched = arg->set->Match(arg->text, arg->v);
+    arg->set->Match(arg->text, arg->v);
   }
 #else
-  arg->matched = arg->set->Match(arg->text, arg->v);
+  arg->set->Match(arg->text, arg->v);
 #endif
   return nullptr;
 }
@@ -2782,87 +2781,71 @@ static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
     }
   }
 
-  std::vector<int> v;
-
   if (raise_exception) {
 #ifdef HAVE_ERROR_INFO_ARGUMENT
     /* RE2::Set::Match dereferences a null program after a failed Compile. */
     if (!s->compiled) {
       rb_raise(re2_eSetMatchError, "#match must not be called before #compile");
     }
-
-    RE2::Set::ErrorInfo e;
-    nogvl_set_match_arg arg;
-    arg.set = s->set;
-    arg.text = re2::StringPiece(RSTRING_PTR(str), RSTRING_LEN(str));
-    arg.v = &v;
-    arg.error_info = &e;
-    arg.matched = false;
-
-#ifdef _WIN32
-    nogvl_set_match(&arg);
-#else
-    rb_thread_call_without_gvl(nogvl_set_match, &arg, NULL, NULL);
-#endif
-    RB_GC_GUARD(str);
-
-    bool match_failed = !arg.matched;
-    VALUE result = rb_ary_new2(v.size());
-
-    if (match_failed) {
-      switch (e.kind) {
-        case RE2::Set::kNoError:
-          break;
-        case RE2::Set::kNotCompiled:
-          rb_raise(re2_eSetMatchError, "#match must not be called before #compile");
-        case RE2::Set::kOutOfMemory:
-          rb_raise(re2_eSetMatchError, "The DFA ran out of memory");
-        case RE2::Set::kInconsistent:
-          rb_raise(re2_eSetMatchError, "RE2::Prog internal error");
-        default:  // Just in case a future version of libre2 adds new ErrorKinds
-          rb_raise(re2_eSetMatchError, "Unknown RE2::Set::ErrorKind: %d", e.kind);
-      }
-    } else {
-      for (int index : v) {
-        rb_ary_push(result, INT2FIX(index));
-      }
-    }
-
-    return result;
 #else
     rb_raise(re2_eSetUnsupportedError, "current version of RE2::Set::Match() does not output error information, :exception option can only be set to false");
 #endif
-  } else {
-    if (!s->compiled) {
-      return rb_ary_new();
-    }
+  } else if (!s->compiled) {
+    return rb_ary_new();
+  }
+
+#ifdef HAVE_ERROR_INFO_ARGUMENT
+  RE2::Set::ErrorInfo e;
+#endif
+  VALUE result = Qnil;
+  int state;
+
+  {
+    std::vector<int> v;
 
     nogvl_set_match_arg arg;
     arg.set = s->set;
     arg.text = re2::StringPiece(RSTRING_PTR(str), RSTRING_LEN(str));
     arg.v = &v;
 #ifdef HAVE_ERROR_INFO_ARGUMENT
-    arg.error_info = nullptr;
+    arg.error_info = raise_exception ? &e : nullptr;
 #endif
-    arg.matched = false;
 
-#ifdef _WIN32
-    nogvl_set_match(&arg);
-#else
-    rb_thread_call_without_gvl(nogvl_set_match, &arg, NULL, NULL);
-#endif
-    RB_GC_GUARD(str);
+    state = re2_protect_without_gvl(nogvl_set_match, &arg);
 
-    VALUE result = rb_ary_new2(v.size());
+    if (!state) {
+      result = rb_ary_new2(v.size());
 
-    if (arg.matched) {
       for (int index : v) {
         rb_ary_push(result, INT2FIX(index));
       }
     }
-
-    return result;
   }
+
+  RB_GC_GUARD(str);
+
+  if (state) {
+    rb_jump_tag(state);
+  }
+
+#ifdef HAVE_ERROR_INFO_ARGUMENT
+  if (raise_exception) {
+    switch (e.kind) {
+      case RE2::Set::kNoError:
+        break;
+      case RE2::Set::kNotCompiled:
+        rb_raise(re2_eSetMatchError, "#match must not be called before #compile");
+      case RE2::Set::kOutOfMemory:
+        rb_raise(re2_eSetMatchError, "The DFA ran out of memory");
+      case RE2::Set::kInconsistent:
+        rb_raise(re2_eSetMatchError, "RE2::Prog internal error");
+      default:  // Just in case a future version of libre2 adds new ErrorKinds
+        rb_raise(re2_eSetMatchError, "Unknown RE2::Set::ErrorKind: %d", e.kind);
+    }
+  }
+#endif
+
+  return result;
 }
 
 extern "C" void Init_re2(void) {
