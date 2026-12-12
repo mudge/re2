@@ -2409,39 +2409,44 @@ static VALUE re2_extract(VALUE, VALUE text, VALUE pattern,
   StringValue(rewrite);
   rewrite = rb_str_new_frozen(rewrite);
 
-  std::string out;
+  VALUE result = Qnil;
+  int state;
 
-  nogvl_extract_arg arg;
-  arg.text = re2::StringPiece(RSTRING_PTR(text), RSTRING_LEN(text));
-  if (p) {
-    arg.pattern = p->pattern;
-  } else {
-    arg.pattern = nullptr;
-    arg.string_pattern = re2::StringPiece(
-        RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+  {
+    std::string out;
+
+    nogvl_extract_arg arg;
+    arg.text = re2::StringPiece(RSTRING_PTR(text), RSTRING_LEN(text));
+    if (p) {
+      arg.pattern = p->pattern;
+    } else {
+      arg.pattern = nullptr;
+      arg.string_pattern = re2::StringPiece(
+          RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+    }
+    arg.rewrite = re2::StringPiece(
+        RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
+    arg.out = &out;
+    arg.extracted = false;
+
+    state = re2_protect_without_gvl(nogvl_extract, &arg);
+
+    if (!state && arg.extracted) {
+      result = encoded_str_new(out.data(), out.size(),
+          p ? p->pattern->options().encoding()
+            : RE2::Options::EncodingUTF8);
+    }
   }
-  arg.rewrite = re2::StringPiece(
-      RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
-  arg.out = &out;
-  arg.extracted = false;
-
-#ifdef _WIN32
-  nogvl_extract(&arg);
-#else
-  rb_thread_call_without_gvl(nogvl_extract, &arg, NULL, NULL);
-#endif
 
   RB_GC_GUARD(text);
   RB_GC_GUARD(rewrite);
   RB_GC_GUARD(pattern);
 
-  if (arg.extracted) {
-    return encoded_str_new(out.data(), out.size(),
-        p ? p->pattern->options().encoding()
-          : RE2::Options::EncodingUTF8);
-  } else {
-    return Qnil;
+  if (state) {
+    rb_jump_tag(state);
   }
+
+  return result;
 }
 
 /*
