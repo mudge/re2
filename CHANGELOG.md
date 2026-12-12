@@ -36,6 +36,8 @@ releases](https://github.com/mudge/re2/releases) for this project.
   Thread#raise) during RE2::Regexp#match, RE2.replace, RE2.global_replace,
   RE2.extract or RE2::Set#match. Thanks to @stanhu for reporting and
   contributing a fix for these.
+- Fix RE2::Set#add truncating its error message at the first null byte when
+  rejecting a pattern.
 
 ## [2.29.0] - 2026-11-09
 ### Added

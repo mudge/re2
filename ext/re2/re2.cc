@@ -2634,18 +2634,17 @@ static VALUE re2_set_add(VALUE self, VALUE pattern) {
   rb_check_frozen(self);
 
   int index;
-  VALUE msg;
+  VALUE msg = rb_str_new_cstr("str rejected by RE2::Set->Add(): ");
 
   {
     std::string err;
     index = s->set->Add(
         re2::StringPiece(RSTRING_PTR(pattern), RSTRING_LEN(pattern)), &err);
-    msg = rb_str_new(err.data(), err.size());
+    rb_str_cat(msg, err.data(), err.size());
   }
 
   if (index < 0) {
-    rb_raise(rb_eArgError,
-             "str rejected by RE2::Set->Add(): %s", RSTRING_PTR(msg));
+    rb_exc_raise(rb_exc_new_str(rb_eArgError, msg));
   }
 
   return INT2FIX(index);

@@ -91,6 +91,12 @@ RSpec.describe RE2::Set do
       expect { set.add("(?P<#{'o' * 200}") }.to raise_error(ArgumentError, "str rejected by RE2::Set->Add(): invalid named capture group: (?P<oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo")
     end
 
+    it "includes null bytes in the error message" do
+      set = RE2::Set.new(:unanchored, log_errors: false)
+
+      expect { set.add("(\0abc") }.to raise_error(ArgumentError, "str rejected by RE2::Set->Add(): missing ): (\0abc")
+    end
+
     it "raises a FrozenError if called after #compile" do
       set = RE2::Set.new(:unanchored, log_errors: false)
       set.add("abc")
