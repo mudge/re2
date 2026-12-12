@@ -268,6 +268,10 @@ RSpec.describe RE2::MatchData do
       expect(md[1]).to eq("woo")
     end
 
+    it "raises an error when called with a name on an uninitialized object" do
+      expect { described_class.allocate["a" * 100] }.to raise_error(TypeError, /uninitialized RE2::MatchData/)
+    end
+
     it "raises an error when called on an uninitialized object" do
       expect { described_class.allocate[0] }.to raise_error(TypeError, /uninitialized RE2::MatchData/)
     end

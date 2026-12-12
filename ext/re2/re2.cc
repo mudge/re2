@@ -1078,6 +1078,7 @@ static VALUE re2_matchdata_named_match(const std::string &name, const VALUE self
 static VALUE re2_matchdata_aref(int argc, VALUE *argv, const VALUE self) {
   VALUE idx, rest;
   rb_scan_args(argc, argv, "11", &idx, &rest);
+  unwrap_re2_matchdata(self);
 
   if (TYPE(idx) == T_STRING || SYMBOL_P(idx)) {
     return re2_matchdata_named_match(group_name(idx), self);
