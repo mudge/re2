@@ -2037,24 +2037,21 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
     /* Because match returns the whole match as well. */
     n += 1;
 
-    re2::StringPiece *matches = new(std::nothrow) re2::StringPiece[n];
-    if (matches == nullptr) {
-      rb_raise(rb_eNoMemError,
-               "not enough memory to allocate StringPieces for matches");
-    }
+    VALUE matches_buffer;
+    re2::StringPiece *matches = ALLOCV_N(re2::StringPiece, matches_buffer, n);
 
     const char *text_ptr = RSTRING_PTR(text);
     bool matched = re2_match_without_gvl(
         p->pattern, text, startpos, endpos, anchor, matches, n);
     RB_GC_GUARD(text);
+    VALUE matchdata = Qnil;
 
     if (matched) {
-      VALUE matchdata = rb_class_new_instance(0, 0, re2_cMatchData);
+      matchdata = rb_class_new_instance(0, 0, re2_cMatchData);
       TypedData_Get_Struct(matchdata, re2_matchdata, &re2_matchdata_data_type, m);
 
       m->matches = new(std::nothrow) re2_match_range[n];
       if (m->matches == nullptr) {
-        delete[] matches;
         rb_raise(rb_eNoMemError,
                  "not enough memory to allocate matches");
       }
@@ -2071,15 +2068,11 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
           m->matches[i].length = matches[i].size();
         }
       }
-
-      delete[] matches;
-
-      return matchdata;
-    } else {
-      delete[] matches;
-
-      return Qnil;
     }
+
+    ALLOCV_END(matches_buffer);
+
+    return matchdata;
   }
 }
 

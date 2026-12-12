@@ -804,6 +804,19 @@ RSpec.describe RE2::Regexp do
 
       expect(threads.map(&:value)).to all(eq(["one", "two"]))
     end
+
+    it "supports patterns with many capturing groups" do
+      re = RE2::Regexp.new("(a)" * 200)
+
+      expect(re.match("a" * 200).to_a).to eq(["a" * 200] + ["a"] * 200)
+    end
+
+    it "raises a timeout that interrupts it" do
+      re = RE2::Regexp.new('(b)')
+      text = "a" * 1_000_000
+
+      expect { Timeout.timeout(0.001) { loop { re.match(text) } } }.to raise_error(Timeout::Error)
+    end
   end
 
   describe "#match?" do
