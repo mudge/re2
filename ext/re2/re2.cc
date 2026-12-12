@@ -39,7 +39,7 @@ typedef struct {
 } re2_matchdata;
 
 typedef struct {
-  re2::StringPiece *input;
+  long offset;
   int number_of_capturing_groups;
   bool eof;
   VALUE regexp, text;
@@ -317,8 +317,8 @@ static void re2_scanner_mark(void *ptr) {
   re2_scanner *s = static_cast<re2_scanner *>(ptr);
   rb_gc_mark_movable(s->regexp);
 
-  /* Text must not be movable because the StringPiece input holds a pointer
-   * into its underlying buffer; moving the string would invalidate it.
+  /* Text must not be movable because we read from its underlying buffer
+   * while allocating strings; moving the string would invalidate the pointer.
    */
   rb_gc_mark(s->text);
 }
@@ -328,29 +328,17 @@ static void re2_scanner_compact(void *ptr) {
   s->regexp = rb_gc_location(s->regexp);
 }
 
-static void re2_scanner_free(void *ptr) {
-  re2_scanner *s = static_cast<re2_scanner *>(ptr);
-  if (s->input) {
-    delete s->input;
-  }
-  xfree(s);
-}
-
 static size_t re2_scanner_memsize(const void *ptr) {
   const re2_scanner *s = static_cast<const re2_scanner *>(ptr);
-  size_t size = sizeof(*s);
-  if (s->input) {
-    size += sizeof(*s->input);
-  }
 
-  return size;
+  return sizeof(*s);
 }
 
 static const rb_data_type_t re2_scanner_data_type = {
   "RE2::Scanner",
   {
     re2_scanner_mark,
-    re2_scanner_free,
+    RUBY_DEFAULT_FREE,
     re2_scanner_memsize,
     re2_scanner_compact
   },
@@ -520,14 +508,7 @@ static VALUE re2_scanner_eof(const VALUE self) {
 static VALUE re2_scanner_rewind(VALUE self) {
   re2_scanner *c = unwrap_re2_scanner(self);
 
-  delete c->input;
-  c->input = new(std::nothrow) re2::StringPiece(
-      RSTRING_PTR(c->text), RSTRING_LEN(c->text));
-  if (c->input == nullptr) {
-    rb_raise(rb_eNoMemError,
-             "not enough memory to allocate StringPiece for input");
-  }
-
+  c->offset = 0;
   c->eof = false;
 
   return self;
@@ -541,25 +522,11 @@ static VALUE re2_scanner_initialize_copy(VALUE self, VALUE other) {
 
   TypedData_Get_Struct(self, re2_scanner, &re2_scanner_data_type, self_c);
 
-  if (self_c->input) {
-    delete self_c->input;
-    self_c->input = nullptr;
-  }
-
   RB_OBJ_WRITE(self, &self_c->regexp, other_c->regexp);
   RB_OBJ_WRITE(self, &self_c->text, other_c->text);
   self_c->number_of_capturing_groups = other_c->number_of_capturing_groups;
   self_c->eof = other_c->eof;
-
-  if (other_c->input) {
-    self_c->input = new(std::nothrow) re2::StringPiece(*other_c->input);
-    if (self_c->input == nullptr) {
-      rb_raise(rb_eNoMemError,
-               "not enough memory to allocate StringPiece for input");
-    }
-  } else {
-    self_c->input = nullptr;
-  }
+  self_c->offset = other_c->offset;
 
   return self;
 }
@@ -595,16 +562,18 @@ static VALUE re2_scanner_scan(VALUE self) {
     return Qnil;
   }
 
-  re2::StringPiece::size_type original_input_size = c->input->size();
+  re2::StringPiece input(RSTRING_PTR(c->text) + c->offset,
+      RSTRING_LEN(c->text) - c->offset);
+  re2::StringPiece::size_type original_input_size = input.size();
 
   for (int i = 0; i < c->number_of_capturing_groups; ++i) {
     argv[i] = &matches[i];
     args[i] = &argv[i];
   }
 
-  if (RE2::FindAndConsumeN(c->input, *p->pattern, args.data(),
+  if (RE2::FindAndConsumeN(&input, *p->pattern, args.data(),
         c->number_of_capturing_groups)) {
-    re2::StringPiece::size_type new_input_size = c->input->size();
+    re2::StringPiece::size_type new_input_size = input.size();
     bool input_advanced = new_input_size < original_input_size;
 
     VALUE result = rb_ary_new2(c->number_of_capturing_groups);
@@ -635,15 +604,17 @@ static VALUE re2_scanner_scan(VALUE self) {
 
       if (p->pattern->options().encoding() == RE2::Options::EncodingUTF8) {
         char_size = "\1\1\1\1\1\1\1\1\1\1\1\1\2\2\3\4"
-            [((*c->input)[0] & 0xFF) >> 4];
+            [(input[0] & 0xFF) >> 4];
 
         if (char_size > new_input_size) {
           char_size = new_input_size;
         }
       }
 
-      c->input->remove_prefix(char_size);
+      input.remove_prefix(char_size);
     }
+
+    c->offset = RSTRING_LEN(c->text) - input.size();
 
     return result;
   } else {
@@ -2189,12 +2160,7 @@ static VALUE re2_regexp_scan(const VALUE self, VALUE text) {
 
   RB_OBJ_WRITE(scanner, &c->regexp, self);
   RB_OBJ_WRITE(scanner, &c->text, text);
-  c->input = new(std::nothrow) re2::StringPiece(
-      RSTRING_PTR(c->text), RSTRING_LEN(c->text));
-  if (c->input == nullptr) {
-    rb_raise(rb_eNoMemError,
-             "not enough memory to allocate StringPiece for input");
-  }
+  c->offset = 0;
 
   if (p->pattern->ok()) {
     c->number_of_capturing_groups = p->pattern->NumberOfCapturingGroups();

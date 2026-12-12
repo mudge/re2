@@ -330,6 +330,20 @@ RSpec.describe RE2::Scanner do
       expect(scanner.scan).to eq(["It"])
     end
 
+    it "continues scanning after the text is deduplicated and its memory reused" do
+      _interned = -("alice=123 " + "x" * 1000 + " bob=456")
+      text = Class.new(String).new("alice=123 ").concat("x" * 1000, " bob=456").freeze
+      scanner = RE2::Regexp.new('(\w+)=(\d+)').scan(text)
+      scanner.scan
+
+      # Cause text's buffer to be changed to _interned's and then replace the
+      # old buffer's contents with zs
+      text.dedup
+      _reused = "z" * text.bytesize
+
+      expect(scanner.scan).to eq(["bob", "456"])
+    end
+
     it "raises an error when called on an uninitialized object" do
       expect { described_class.allocate.scan }.to raise_error(TypeError, /uninitialized RE2::Scanner/)
     end
