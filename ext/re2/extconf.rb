@@ -133,7 +133,7 @@ module RE2
 
     def build_extension
       $CFLAGS << " -Wall -Wextra -funroll-loops"
-      $CXXFLAGS << " -Wall -Wextra -funroll-loops -std=c++17"
+      $CXXFLAGS = "$(optflags) #{$CXXFLAGS} -Wall -Wextra -funroll-loops -std=c++17"
 
       have_library("stdc++")
 

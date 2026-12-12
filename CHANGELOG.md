@@ -22,6 +22,8 @@ releases](https://github.com/mudge/re2/releases) for this project.
   x86_64-linux-gnu native gems (up from 2.29+). Users of older Linux
   distributions such as Debian 11, Ubuntu 20.04, Amazon Linux 2, and RHEL 8
   will need to compile the gem themselves.
+- Compile the extension with Ruby's default optimisation flags, as some builds
+  of Ruby (including those used for the native gems) do not set any for C++.
 
 ### Removed
 - Remove support and native gems for Ruby 3.1.
