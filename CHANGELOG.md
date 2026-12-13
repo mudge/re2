@@ -5,6 +5,13 @@ project adheres to [Semantic Versioning](http://semver.org/).
 Older versions are detailed as [GitHub
 releases](https://github.com/mudge/re2/releases) for this project.
 
+## Unreleased
+### Fixed
+- Fix crashes on Ruby 4.1+ if the garbage collector compacted the heap while
+  another thread was in RE2::Regexp#match, #match?, #full_match?, RE2.replace,
+  RE2.global_replace, RE2.extract or RE2::Set#match with a short string. Older
+  versions of Ruby are still affected.
+
 ## [2.30.0.beta1] - 2026-12-13
 ### Added
 - Add support for Ruby 4.1.0-preview2 in precompiled, native gems.

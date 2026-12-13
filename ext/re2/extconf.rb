@@ -140,6 +140,7 @@ module RE2
       compile_options = +"-x c++ -std=c++17"
 
       have_library("stdc++")
+      have_func("rb_str_no_gvl_safe_acquire", "ruby.h")
 
       # Determine which version of re2 the user has installed.
       # Revision d9f8806c004d added an `endpos` argument to the

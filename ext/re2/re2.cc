@@ -23,6 +23,15 @@
 
 #define BOOL2RUBY(v) (v ? Qtrue : Qfalse)
 
+/* Before Ruby 4.1, GC compaction can make a string unreadable without the GVL. */
+#ifndef HAVE_RB_STR_NO_GVL_SAFE_ACQUIRE
+static VALUE rb_str_no_gvl_safe_acquire(VALUE orig) {
+  return rb_str_new_frozen(orig);
+}
+
+static void rb_str_no_gvl_safe_release(VALUE, VALUE) {}
+#endif
+
 typedef struct {
   RE2 *pattern;
 } re2_pattern;
@@ -77,10 +86,16 @@ static void *nogvl_match(void *ptr) {
 
 static bool re2_match_without_gvl(
     const RE2 *pattern, VALUE text, size_t startpos, size_t endpos,
-    RE2::Anchor anchor, re2::StringPiece *matches, int n) {
+    RE2::Anchor anchor, re2::StringPiece *matches, int n,
+    const char **text_ptr = nullptr) {
+  VALUE safe_text = rb_str_no_gvl_safe_acquire(text);
+
   nogvl_match_arg arg;
   arg.pattern = pattern;
-  arg.text = re2::StringPiece(RSTRING_PTR(text), RSTRING_LEN(text));
+  arg.text = re2::StringPiece(RSTRING_PTR(safe_text), RSTRING_LEN(safe_text));
+  if (text_ptr) {
+    *text_ptr = arg.text.data();
+  }
   arg.startpos = startpos;
   arg.endpos = endpos;
   arg.anchor = anchor;
@@ -100,6 +115,9 @@ static bool re2_match_without_gvl(
    */
   rb_thread_call_without_gvl(nogvl_match, &arg, NULL, NULL);
 #endif
+
+  rb_str_no_gvl_safe_release(text, safe_text);
+  RB_GC_GUARD(safe_text);
 
   return arg.matched;
 }
@@ -2066,9 +2084,9 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
     VALUE matches_buffer;
     re2::StringPiece *matches = ALLOCV_N(re2::StringPiece, matches_buffer, n);
 
-    const char *text_ptr = RSTRING_PTR(text);
+    const char *text_ptr;
     bool matched = re2_match_without_gvl(
-        p->pattern, text, startpos, endpos, anchor, matches, n);
+        p->pattern, text, startpos, endpos, anchor, matches, n, &text_ptr);
     RB_GC_GUARD(text);
     VALUE matchdata = Qnil;
 
@@ -2119,12 +2137,10 @@ static VALUE re2_regexp_match_p(const VALUE self, VALUE text) {
     text = rb_sym2str(text);
   }
   StringValue(text);
-  text = rb_str_new_frozen(text);
 
   re2_pattern *p = unwrap_re2_regexp(self);
   bool matched = re2_match_without_gvl(
       p->pattern, text, 0, RSTRING_LEN(text), RE2::UNANCHORED, 0, 0);
-  RB_GC_GUARD(text);
 
   return BOOL2RUBY(matched);
 }
@@ -2146,12 +2162,10 @@ static VALUE re2_regexp_full_match_p(const VALUE self, VALUE text) {
     text = rb_sym2str(text);
   }
   StringValue(text);
-  text = rb_str_new_frozen(text);
 
   re2_pattern *p = unwrap_re2_regexp(self);
   bool matched = re2_match_without_gvl(
       p->pattern, text, 0, RSTRING_LEN(text), RE2::ANCHOR_BOTH, 0, 0);
-  RB_GC_GUARD(text);
 
   return BOOL2RUBY(matched);
 }
@@ -2242,14 +2256,15 @@ static VALUE re2_replace(VALUE, VALUE str, VALUE pattern,
    */
   StringValue(str);
   str = rb_str_new_frozen(str);
+  VALUE safe_pattern = Qnil;
   if (rb_obj_is_kind_of(pattern, re2_cRegexp)) {
     p = unwrap_re2_regexp(pattern);
   } else {
     StringValue(pattern);
-    pattern = rb_str_new_frozen(pattern);
+    safe_pattern = rb_str_no_gvl_safe_acquire(pattern);
   }
   StringValue(rewrite);
-  rewrite = rb_str_new_frozen(rewrite);
+  VALUE safe_rewrite = rb_str_no_gvl_safe_acquire(rewrite);
 
   VALUE result = Qnil;
   int state;
@@ -2265,10 +2280,10 @@ static VALUE re2_replace(VALUE, VALUE str, VALUE pattern,
     } else {
       arg.pattern = nullptr;
       arg.string_pattern = re2::StringPiece(
-          RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+          RSTRING_PTR(safe_pattern), RSTRING_LEN(safe_pattern));
     }
     arg.rewrite = re2::StringPiece(
-        RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
+        RSTRING_PTR(safe_rewrite), RSTRING_LEN(safe_rewrite));
 
     state = re2_protect_without_gvl(nogvl_replace, &arg);
 
@@ -2279,7 +2294,12 @@ static VALUE re2_replace(VALUE, VALUE str, VALUE pattern,
     }
   }
 
-  RB_GC_GUARD(rewrite);
+  rb_str_no_gvl_safe_release(rewrite, safe_rewrite);
+  RB_GC_GUARD(safe_rewrite);
+  if (!p) {
+    rb_str_no_gvl_safe_release(pattern, safe_pattern);
+  }
+  RB_GC_GUARD(safe_pattern);
   RB_GC_GUARD(pattern);
 
   if (state) {
@@ -2319,14 +2339,15 @@ static VALUE re2_global_replace(VALUE, VALUE str, VALUE pattern,
    */
   StringValue(str);
   str = rb_str_new_frozen(str);
+  VALUE safe_pattern = Qnil;
   if (rb_obj_is_kind_of(pattern, re2_cRegexp)) {
     p = unwrap_re2_regexp(pattern);
   } else {
     StringValue(pattern);
-    pattern = rb_str_new_frozen(pattern);
+    safe_pattern = rb_str_no_gvl_safe_acquire(pattern);
   }
   StringValue(rewrite);
-  rewrite = rb_str_new_frozen(rewrite);
+  VALUE safe_rewrite = rb_str_no_gvl_safe_acquire(rewrite);
 
   VALUE result = Qnil;
   int state;
@@ -2344,10 +2365,10 @@ static VALUE re2_global_replace(VALUE, VALUE str, VALUE pattern,
     } else {
       arg.pattern = nullptr;
       arg.string_pattern = re2::StringPiece(
-          RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+          RSTRING_PTR(safe_pattern), RSTRING_LEN(safe_pattern));
     }
     arg.rewrite = re2::StringPiece(
-        RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
+        RSTRING_PTR(safe_rewrite), RSTRING_LEN(safe_rewrite));
 
     state = re2_protect_without_gvl(nogvl_global_replace, &arg);
 
@@ -2358,7 +2379,12 @@ static VALUE re2_global_replace(VALUE, VALUE str, VALUE pattern,
     }
   }
 
-  RB_GC_GUARD(rewrite);
+  rb_str_no_gvl_safe_release(rewrite, safe_rewrite);
+  RB_GC_GUARD(safe_rewrite);
+  if (!p) {
+    rb_str_no_gvl_safe_release(pattern, safe_pattern);
+  }
+  RB_GC_GUARD(safe_pattern);
   RB_GC_GUARD(pattern);
 
   if (state) {
@@ -2399,15 +2425,16 @@ static VALUE re2_extract(VALUE, VALUE text, VALUE pattern,
    * memory, and later coercions cannot mutate earlier strings.
    */
   StringValue(text);
-  text = rb_str_new_frozen(text);
+  VALUE safe_text = rb_str_no_gvl_safe_acquire(text);
+  VALUE safe_pattern = Qnil;
   if (rb_obj_is_kind_of(pattern, re2_cRegexp)) {
     p = unwrap_re2_regexp(pattern);
   } else {
     StringValue(pattern);
-    pattern = rb_str_new_frozen(pattern);
+    safe_pattern = rb_str_no_gvl_safe_acquire(pattern);
   }
   StringValue(rewrite);
-  rewrite = rb_str_new_frozen(rewrite);
+  VALUE safe_rewrite = rb_str_no_gvl_safe_acquire(rewrite);
 
   VALUE result = Qnil;
   int state;
@@ -2416,16 +2443,17 @@ static VALUE re2_extract(VALUE, VALUE text, VALUE pattern,
     std::string out;
 
     nogvl_extract_arg arg;
-    arg.text = re2::StringPiece(RSTRING_PTR(text), RSTRING_LEN(text));
+    arg.text = re2::StringPiece(
+        RSTRING_PTR(safe_text), RSTRING_LEN(safe_text));
     if (p) {
       arg.pattern = p->pattern;
     } else {
       arg.pattern = nullptr;
       arg.string_pattern = re2::StringPiece(
-          RSTRING_PTR(pattern), RSTRING_LEN(pattern));
+          RSTRING_PTR(safe_pattern), RSTRING_LEN(safe_pattern));
     }
     arg.rewrite = re2::StringPiece(
-        RSTRING_PTR(rewrite), RSTRING_LEN(rewrite));
+        RSTRING_PTR(safe_rewrite), RSTRING_LEN(safe_rewrite));
     arg.out = &out;
     arg.extracted = false;
 
@@ -2438,8 +2466,14 @@ static VALUE re2_extract(VALUE, VALUE text, VALUE pattern,
     }
   }
 
-  RB_GC_GUARD(text);
-  RB_GC_GUARD(rewrite);
+  rb_str_no_gvl_safe_release(text, safe_text);
+  RB_GC_GUARD(safe_text);
+  rb_str_no_gvl_safe_release(rewrite, safe_rewrite);
+  RB_GC_GUARD(safe_rewrite);
+  if (!p) {
+    rb_str_no_gvl_safe_release(pattern, safe_pattern);
+  }
+  RB_GC_GUARD(safe_pattern);
   RB_GC_GUARD(pattern);
 
   if (state) {
@@ -2768,7 +2802,6 @@ static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
   rb_scan_args(argc, argv, "11", &str, &options);
 
   StringValue(str);
-  str = rb_str_new_frozen(str);
 
   re2_set *s = unwrap_re2_set(self);
 
@@ -2794,6 +2827,7 @@ static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
     return rb_ary_new();
   }
 
+  VALUE safe_str = rb_str_no_gvl_safe_acquire(str);
 #ifdef HAVE_ERROR_INFO_ARGUMENT
   RE2::Set::ErrorInfo e;
 #endif
@@ -2805,7 +2839,8 @@ static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
 
     nogvl_set_match_arg arg;
     arg.set = s->set;
-    arg.text = re2::StringPiece(RSTRING_PTR(str), RSTRING_LEN(str));
+    arg.text = re2::StringPiece(
+        RSTRING_PTR(safe_str), RSTRING_LEN(safe_str));
     arg.v = &v;
 #ifdef HAVE_ERROR_INFO_ARGUMENT
     arg.error_info = raise_exception ? &e : nullptr;
@@ -2822,7 +2857,8 @@ static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
     }
   }
 
-  RB_GC_GUARD(str);
+  rb_str_no_gvl_safe_release(str, safe_str);
+  RB_GC_GUARD(safe_str);
 
   if (state) {
     rb_jump_tag(state);
