@@ -135,6 +135,10 @@ module RE2
       $CFLAGS << " -Wall -Wextra -funroll-loops"
       $CXXFLAGS = "$(optflags) #{$CXXFLAGS} -Wall -Wextra -funroll-loops -std=c++17"
 
+      # Pass -x c++ to force gcc to compile the test program
+      # as C++ (as it will end in .c by default).
+      compile_options = +"-x c++ -std=c++17"
+
       have_library("stdc++")
 
       # Determine which version of re2 the user has installed.
@@ -156,7 +160,7 @@ module RE2
           }
         SRC
 
-        if MakeMakefile["C++"].try_compile(test_re2_match_signature)
+        if try_compile(test_re2_match_signature, compile_options)
           $defs.push("-DHAVE_ENDPOS_ARGUMENT")
         end
       end
@@ -180,7 +184,7 @@ module RE2
           }
         SRC
 
-        if MakeMakefile["C++"].try_compile(test_re2_set_match_signature)
+        if try_compile(test_re2_set_match_signature, compile_options)
           $defs.push("-DHAVE_ERROR_INFO_ARGUMENT")
         end
       end
@@ -198,7 +202,7 @@ module RE2
           }
         SRC
 
-        if MakeMakefile["C++"].try_compile(test_re2_set_size)
+        if try_compile(test_re2_set_size, compile_options)
           $defs.push("-DHAVE_SET_SIZE")
         end
       end
