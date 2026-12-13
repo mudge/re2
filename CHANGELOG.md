@@ -5,9 +5,9 @@ project adheres to [Semantic Versioning](http://semver.org/).
 Older versions are detailed as [GitHub
 releases](https://github.com/mudge/re2/releases) for this project.
 
-## Unreleased
+## [2.30.0.beta1] - 2026-12-13
 ### Added
-- Add support for Ruby 4.1 in precompiled, native gems.
+- Add support for Ruby 4.1.0-preview2 in precompiled, native gems.
 - Provide content-addressable, precompiled gems for each supported version of
   Ruby alongside the existing native gems. These contain a single compiled
   extension so are roughly a fifth of the size and will be installed
@@ -540,6 +540,7 @@ releases](https://github.com/mudge/re2/releases) for this project.
 ### Fixed
 - In Ruby 1.9.2 and later, re2 will now set the correct encoding for strings.
 
+[2.30.0.beta1]: https://github.com/mudge/re2/releases/tag/v2.30.0.beta1
 [2.29.0]: https://github.com/mudge/re2/releases/tag/v2.29.0
 [2.28.0]: https://github.com/mudge/re2/releases/tag/v2.28.0
 [2.27.0]: https://github.com/mudge/re2/releases/tag/v2.27.0
