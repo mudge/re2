@@ -30,6 +30,7 @@ RE2('(\w+):(\d+)').full_match("ruby:1234")
     * [Replacing and extracting](#replacing-and-extracting)
     * [Escaping](#escaping)
     * [Encoding](#encoding)
+    * [Using multiple threads](#using-multiple-threads)
 * [Requirements](#requirements)
     * [Native gems](#native-gems)
     * [Verifying the gems](#verifying-the-gems)
@@ -366,6 +367,27 @@ RE2(non_utf8_pattern.encode("UTF-8")).partial_match(non_utf8_text.encode("UTF-8"
 # If the :utf8 option is false, RE2 will process patterns and text as ISO-8859-1
 RE2(non_latin1_pattern.encode("ISO-8859-1"), utf8: false).partial_match(non_latin1_text.encode("ISO-8859-1"))
 ```
+
+### Using multiple threads
+
+So that other threads can run while RE2 is working, re2 releases Ruby's Global
+VM Lock (GVL) during `RE2::Regexp#match`, `RE2::Regexp#match?`,
+`RE2::Regexp#full_match?`, `RE2.replace`, `RE2.global_replace`, `RE2.extract`
+and `RE2::Set#match` on every platform except Windows.
+
+It is safe for another thread to modify a string while it is being matched as
+re2 works from a snapshot of it.
+
+> [!WARNING]
+> Do not call `String#-@` or `String#dedup` from another thread on a frozen
+> string while it is being matched if it is an instance of a subclass of
+> `String`, has instance variables or has a singleton class. Ruby may replace
+> the contents of such a string with an existing copy and free the original
+> while RE2 is still reading it, which can crash or return the wrong result.
+
+Before Ruby 4.1, the garbage collector can also crash a match in another thread
+if it compacts the heap (e.g. with `GC.compact` or `GC.auto_compact`) while RE2
+is reading a short string.
 
 ## Requirements
 

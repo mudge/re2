@@ -1956,6 +1956,10 @@ static VALUE re2_regexp_named_capturing_groups(const VALUE self) {
  *     r.match('woo', 0) #=> true
  *     r.match('woo', 1) #=> #<RE2::MatchData "woo" 1:"o">
  *     r.match('woo', 2) #=> #<RE2::MatchData "woo" 1:"o" 2:"o">
+ * @note The GVL is released while matching so another thread must not call
+ *   `String#-@` or `String#dedup` on a frozen string given to this method
+ *   until it returns, see {file:README.md#Using_multiple_threads Using
+ *   multiple threads}.
  */
 static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
   re2_pattern *p;
@@ -2127,6 +2131,10 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
  * @param [String, Symbol, nil] text the text to search; `nil` returns `false`
  * @return [Boolean] whether the match was successful
  * @raise [TypeError] if text cannot be coerced to a `String`
+ * @note The GVL is released while matching so another thread must not call
+ *   `String#-@` or `String#dedup` on a frozen string given to this method
+ *   until it returns, see {file:README.md#Using_multiple_threads Using
+ *   multiple threads}.
  */
 static VALUE re2_regexp_match_p(const VALUE self, VALUE text) {
   if (NIL_P(text)) {
@@ -2152,6 +2160,10 @@ static VALUE re2_regexp_match_p(const VALUE self, VALUE text) {
  * @param [String, Symbol, nil] text the text to search; `nil` returns `false`
  * @return [Boolean] whether the match was successful
  * @raise [TypeError] if text cannot be coerced to a `String`
+ * @note The GVL is released while matching so another thread must not call
+ *   `String#-@` or `String#dedup` on a frozen string given to this method
+ *   until it returns, see {file:README.md#Using_multiple_threads Using
+ *   multiple threads}.
  */
 static VALUE re2_regexp_full_match_p(const VALUE self, VALUE text) {
   if (NIL_P(text)) {
@@ -2244,6 +2256,10 @@ static VALUE re2_regexp_match_has_endpos_argument_p(VALUE) {
  *   RE2.replace("hello there", "hello", "howdy") #=> "howdy there"
  *   re2 = RE2::Regexp.new("hel+o")
  *   RE2.replace("hello there", re2, "yo")        #=> "yo there"
+ * @note The GVL is released while matching so another thread must not call
+ *   `String#-@` or `String#dedup` on a frozen string given to this method
+ *   until it returns, see {file:README.md#Using_multiple_threads Using
+ *   multiple threads}.
  */
 static VALUE re2_replace(VALUE, VALUE str, VALUE pattern,
     VALUE rewrite) {
@@ -2327,6 +2343,10 @@ static VALUE re2_replace(VALUE, VALUE str, VALUE pattern,
  *   re2 = RE2::Regexp.new("oo?")
  *   RE2.global_replace("whoops-doops", re2, "e") #=> "wheps-deps"
  *   RE2.global_replace("hello there", "e", "i")  #=> "hillo thiri"
+ * @note The GVL is released while matching so another thread must not call
+ *   `String#-@` or `String#dedup` on a frozen string given to this method
+ *   until it returns, see {file:README.md#Using_multiple_threads Using
+ *   multiple threads}.
  */
 static VALUE re2_global_replace(VALUE, VALUE str, VALUE pattern,
                                VALUE rewrite) {
@@ -2414,6 +2434,10 @@ static VALUE re2_global_replace(VALUE, VALUE str, VALUE pattern,
  *   RE2.extract("alice@example.com", '(\w+)@(\w+)', '\2-\1')
  *   #=> "example-alice"
  *   RE2.extract("no match", '(\d+)', '\1') #=> nil
+ * @note The GVL is released while matching so another thread must not call
+ *   `String#-@` or `String#dedup` on a frozen string given to this method
+ *   until it returns, see {file:README.md#Using_multiple_threads Using
+ *   multiple threads}.
  */
 static VALUE re2_extract(VALUE, VALUE text, VALUE pattern,
     VALUE rewrite) {
@@ -2794,6 +2818,10 @@ static VALUE re2_set_size_p(VALUE) {
  *     set.add("def")
  *     set.compile
  *     set.match("abcdef", exception: true) #=> [0, 1]
+ * @note The GVL is released while matching so another thread must not call
+ *   `String#-@` or `String#dedup` on a frozen string given to this method
+ *   until it returns, see {file:README.md#Using_multiple_threads Using
+ *   multiple threads}.
  */
 static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
   VALUE str, options;
