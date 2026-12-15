@@ -11,6 +11,9 @@ releases](https://github.com/mudge/re2/releases) for this project.
   another thread was in RE2::Regexp#match, #match?, #full_match?, RE2.replace,
   RE2.global_replace, RE2.extract or RE2::Set#match with a short string. Older
   versions of Ruby are still affected.
+- Tell the garbage collector how much memory an RE2::Regexp and an
+  RE2::MatchData use so that creating many of them in a loop no longer holds on
+  to far more memory than needed before it runs.
 
 ## [2.30.0.beta1] - 2026-12-13
 ### Added

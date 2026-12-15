@@ -325,9 +325,7 @@ static void re2_matchdata_compact(void *ptr) {
 
 static void re2_matchdata_free(void *ptr) {
   re2_matchdata *m = static_cast<re2_matchdata *>(ptr);
-  if (m->matches) {
-    delete[] m->matches;
-  }
+  xfree(m->matches);
   xfree(m);
 }
 
@@ -392,9 +390,15 @@ static const rb_data_type_t re2_scanner_data_type = {
   RUBY_TYPED_FREE_IMMEDIATELY | RUBY_TYPED_WB_PROTECTED
 };
 
+/* RE2 cannot report its memory use so estimate it from the program size. */
+static ssize_t re2_pattern_memsize(const RE2 *pattern) {
+  return 1024 + 256 * (pattern->ok() ? pattern->ProgramSize() : 0);
+}
+
 static void re2_regexp_free(void *ptr) {
   re2_pattern *p = static_cast<re2_pattern *>(ptr);
   if (p->pattern) {
+    rb_gc_adjust_memory_usage(-re2_pattern_memsize(p->pattern));
     delete p->pattern;
   }
   xfree(p);
@@ -404,7 +408,7 @@ static size_t re2_regexp_memsize(const void *ptr) {
   const re2_pattern *p = static_cast<const re2_pattern *>(ptr);
   size_t size = sizeof(*p);
   if (p->pattern) {
-    size += sizeof(*p->pattern);
+    size += re2_pattern_memsize(p->pattern);
   }
 
   return size;
@@ -1384,16 +1388,12 @@ static VALUE re2_matchdata_initialize_copy(VALUE self, VALUE other) {
 
   TypedData_Get_Struct(self, re2_matchdata, &re2_matchdata_data_type, self_m);
 
-  re2_match_range *matches = new(std::nothrow) re2_match_range[other_m->number_of_matches];
-  if (matches == nullptr) {
-    rb_raise(rb_eNoMemError,
-             "not enough memory to allocate matches");
-  }
+  re2_match_range *matches = ALLOC_N(re2_match_range, other_m->number_of_matches);
   for (int i = 0; i < other_m->number_of_matches; ++i) {
     matches[i] = other_m->matches[i];
   }
 
-  delete[] self_m->matches;
+  xfree(self_m->matches);
   self_m->matches = matches;
   self_m->number_of_matches = other_m->number_of_matches;
   RB_OBJ_WRITE(self, &self_m->regexp, other_m->regexp);
@@ -1471,6 +1471,7 @@ static VALUE re2_regexp_initialize(int argc, VALUE *argv, VALUE self) {
   if (p->pattern == nullptr) {
     rb_raise(rb_eNoMemError, "not enough memory to allocate RE2 object");
   }
+  rb_gc_adjust_memory_usage(re2_pattern_memsize(p->pattern));
 
   rb_obj_freeze(self);
 
@@ -1486,6 +1487,7 @@ static VALUE re2_regexp_initialize_copy(VALUE self, VALUE other) {
   rb_check_frozen(self);
 
   if (self_p->pattern) {
+    rb_gc_adjust_memory_usage(-re2_pattern_memsize(self_p->pattern));
     delete self_p->pattern;
     self_p->pattern = nullptr;
   }
@@ -1495,6 +1497,7 @@ static VALUE re2_regexp_initialize_copy(VALUE self, VALUE other) {
   if (self_p->pattern == nullptr) {
     rb_raise(rb_eNoMemError, "not enough memory to allocate RE2 object");
   }
+  rb_gc_adjust_memory_usage(re2_pattern_memsize(self_p->pattern));
 
   rb_obj_freeze(self);
 
@@ -2094,11 +2097,7 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
       matchdata = rb_class_new_instance(0, 0, re2_cMatchData);
       TypedData_Get_Struct(matchdata, re2_matchdata, &re2_matchdata_data_type, m);
 
-      m->matches = new(std::nothrow) re2_match_range[n];
-      if (m->matches == nullptr) {
-        rb_raise(rb_eNoMemError,
-                 "not enough memory to allocate matches");
-      }
+      m->matches = ALLOC_N(re2_match_range, n);
       m->number_of_matches = n;
       RB_OBJ_WRITE(matchdata, &m->regexp, self);
       RB_OBJ_WRITE(matchdata, &m->text, text);
