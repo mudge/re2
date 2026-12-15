@@ -10,5 +10,5 @@
 
 
 module RE2
-  VERSION = "2.30.0.beta1"
+  VERSION = "2.30.0.beta2"
 end

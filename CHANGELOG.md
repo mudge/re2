@@ -5,7 +5,7 @@ project adheres to [Semantic Versioning](http://semver.org/).
 Older versions are detailed as [GitHub
 releases](https://github.com/mudge/re2/releases) for this project.
 
-## Unreleased
+## [2.30.0.beta2] - 2026-12-15
 ### Fixed
 - Fix crashes on Ruby 4.1+ if the garbage collector compacted the heap while
   another thread was in RE2::Regexp#match, #match?, #full_match?, RE2.replace,
@@ -550,6 +550,7 @@ releases](https://github.com/mudge/re2/releases) for this project.
 ### Fixed
 - In Ruby 1.9.2 and later, re2 will now set the correct encoding for strings.
 
+[2.30.0.beta2]: https://github.com/mudge/re2/releases/tag/v2.30.0.beta2
 [2.30.0.beta1]: https://github.com/mudge/re2/releases/tag/v2.30.0.beta1
 [2.29.0]: https://github.com/mudge/re2/releases/tag/v2.29.0
 [2.28.0]: https://github.com/mudge/re2/releases/tag/v2.28.0
