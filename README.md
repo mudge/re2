@@ -405,7 +405,7 @@ Where possible, a pre-compiled native gem will be provided for the following pla
 
 * Linux
     * `aarch64-linux`, `arm-linux`, and `x86_64-linux` (requires [glibc](https://www.gnu.org/software/libc/) 2.34+, RubyGems 3.3.22+ and Bundler 2.3.21+)
-    * [musl](https://musl.libc.org/)-based systems such as [Alpine](https://alpinelinux.org) are supported with Bundler 2.5.6+
+    * [musl](https://musl.libc.org/)-based systems such as [Alpine](https://alpinelinux.org) are supported with Bundler 2.5.6+ and require `libstdc++` to be installed (e.g. `apk add libstdc++`)
 * macOS 10.14+ `x86_64-darwin` and `arm64-darwin`
 * Windows 2022+ `x64-mingw-ucrt`
 
