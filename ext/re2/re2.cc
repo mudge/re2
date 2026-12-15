@@ -1353,14 +1353,15 @@ static VALUE re2_matchdata_names(const VALUE self) {
  * returned in UTF-8 by default or ISO-8859-1 if the `:utf8` option for the
  * {RE2::Regexp} is set to `false` (any other encoding's behaviour is undefined).
  *
- * @param [Integer, String, Symbol] indexes the indices or names of
- *   the matches to fetch
- * @return [Array<String, nil>] the values at the given indices or names
- * @example
- *   m = RE2::Regexp.new('(?P<a>\d+) (?P<b>\d+)').partial_match("123 456")
- *   m.values_at(1, 2)   #=> ["123", "456"]
- *   m.values_at(:a, :b) #=> ["123", "456"]
- *   m.values_at(1, :b)  #=> ["123", "456"]
+ * @overload values_at(*indexes)
+ *   @param [Integer, String, Symbol] indexes the indices or names of
+ *     the matches to fetch
+ *   @return [Array<String, nil>] the values at the given indices or names
+ *   @example
+ *     m = RE2::Regexp.new('(?P<a>\d+) (?P<b>\d+)').partial_match("123 456")
+ *     m.values_at(1, 2)   #=> ["123", "456"]
+ *     m.values_at(:a, :b) #=> ["123", "456"]
+ *     m.values_at(1, :b)  #=> ["123", "456"]
  */
 static VALUE re2_matchdata_values_at(int argc, VALUE *argv, const VALUE self) {
   unwrap_re2_matchdata(self);
