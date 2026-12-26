@@ -673,6 +673,21 @@ RSpec.describe RE2::MatchData do
       expect(md.post_match).to eq("bob")
     end
 
+    it "returns an invalid string if the match ends inside a character" do
+      text = "♥"
+      text.valid_encoding?
+      md = RE2::Regexp.new('(\C)').match(text)
+
+      expect(md.post_match.valid_encoding?).to eq(false)
+    end
+
+    it "does not change the original text if the result is modified" do
+      md = RE2::Regexp.new('(\d+)').match("123" + "a" * 1000)
+      md.post_match << "b"
+
+      expect(md.string.length).to eq(1003)
+    end
+
     it "raises an error when called on an uninitialized object" do
       expect { described_class.allocate.post_match }.to raise_error(TypeError, /uninitialized RE2::MatchData/)
     end

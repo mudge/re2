@@ -819,8 +819,14 @@ static VALUE re2_matchdata_post_match(const VALUE self) {
   long start = match->start + match->length;
   long remaining = RSTRING_LEN(m->text) - start;
 
-  return encoded_str_new(RSTRING_PTR(m->text) + start, remaining,
-      p->pattern->options().encoding());
+  VALUE string = rb_str_subseq(m->text, start, remaining);
+  rb_enc_associate_index(string,
+      p->pattern->options().encoding() == RE2::Options::EncodingUTF8
+          ? rb_utf8_encindex()
+          : rb_enc_find_index("ISO-8859-1"));
+  ENC_CODERANGE_CLEAR(string);
+
+  return string;
 }
 
 /*
