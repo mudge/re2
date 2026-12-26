@@ -945,9 +945,8 @@ static VALUE re2_matchdata_match_length(const VALUE self, VALUE n) {
     return Qnil;
   }
 
-  long start = match->start;
-  long end_pos = start + match->length;
-  long char_len = rb_str_sublen(m->text, end_pos) - rb_str_sublen(m->text, start);
+  const char *start = RSTRING_PTR(m->text) + match->start;
+  long char_len = rb_enc_strlen(start, start + match->length, rb_enc_get(m->text));
 
   return LONG2NUM(char_len);
 }
