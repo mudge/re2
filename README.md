@@ -6,7 +6,7 @@ Python".
 
 [![Build Status](https://github.com/mudge/re2/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/mudge/re2/actions)
 
-**Current version:** [2.29.0](https://github.com/mudge/re2/tree/v2.29.0#readme)  
+**Current version:** [2.30.0](https://github.com/mudge/re2/tree/v2.30.0#readme)  
 **Bundled RE2 version:** libre2.11 (2026-12-08)  
 
 ```ruby

@@ -5,19 +5,9 @@ project adheres to [Semantic Versioning](http://semver.org/).
 Older versions are detailed as [GitHub
 releases](https://github.com/mudge/re2/releases) for this project.
 
-## [2.30.0.beta2] - 2026-12-15
-### Fixed
-- Fix crashes on Ruby 4.1+ if the garbage collector compacted the heap while
-  another thread was in RE2::Regexp#match, #match?, #full_match?, RE2.replace,
-  RE2.global_replace, RE2.extract or RE2::Set#match with a short string. Older
-  versions of Ruby are still affected.
-- Tell the garbage collector how much memory an RE2::Regexp and an
-  RE2::MatchData use so that creating many of them in a loop no longer holds on
-  to far more memory than needed before it runs.
-
-## [2.30.0.beta1] - 2026-12-13
+## [2.30.0] - 2026-12-27
 ### Added
-- Add support for Ruby 4.1.0-preview2 in precompiled, native gems.
+- Add support for Ruby 4.1 in precompiled, native gems.
 - Provide content-addressable, precompiled gems for each supported version of
   Ruby alongside the existing native gems. These contain a single compiled
   extension so are roughly a fifth of the size and will be installed
@@ -28,9 +18,9 @@ releases](https://github.com/mudge/re2/releases) for this project.
 - Upgrade the bundled version of RE2 to 2026-12-08.
 - Upgrade the bundled version of Abseil to 20260817.0. Note this now requires
   GCC 10 or newer when compiling yourself.
-- Require glibc 2.34+ for aarch64-linux-gnu, arm-linux-gnu, and
+- Require glibc 2.35+ for aarch64-linux-gnu, arm-linux-gnu, and
   x86_64-linux-gnu native gems (up from 2.29+). Users of older Linux
-  distributions such as Debian 11, Ubuntu 20.04, Amazon Linux 2, and RHEL 8
+  distributions such as Debian 11, Ubuntu 20.04, Amazon Linux 2, and RHEL 9
   will need to compile the gem themselves.
 - Compile the extension with Ruby's default optimisation flags, as some builds
   of Ruby (including those used for the native gems) do not set any for C++.
@@ -39,6 +29,13 @@ releases](https://github.com/mudge/re2/releases) for this project.
 - Remove support and native gems for Ruby 3.1.
 
 ### Fixed
+- Fix crashes on Ruby 4.1+ if the garbage collector compacted the heap while
+  another thread was in RE2::Regexp#match, #match?, #full_match?, RE2.replace,
+  RE2.global_replace, RE2.extract or RE2::Set#match with a short string. Older
+  versions of Ruby are still affected.
+- Tell the garbage collector how much memory an RE2::Regexp and an
+  RE2::MatchData use so that creating many of them in a loop no longer holds on
+  to far more memory than needed before it runs.
 - Fix RE2::MatchData and RE2::Scanner reading freed memory if Ruby replaced the
   buffer of the frozen string it was matched against after matching, e.g. by
   calling String#dedup on a frozen instance of a String subclass. It now stores
@@ -50,6 +47,12 @@ releases](https://github.com/mudge/re2/releases) for this project.
   contributing a fix for these.
 - Fix RE2::Set#add truncating its error message at the first null byte when
   rejecting a pattern.
+- RE2::MatchData#match_length now only counts the characters in the match
+  rather than counting from the start of the text twice, so it no longer slows
+  down the further into non-ASCII text a match is.
+- RE2::MatchData#post_match now shares the text's buffer like Ruby's own
+  MatchData rather than copying the rest of the text, so repeatedly matching
+  against the result no longer slows down as the text gets longer.
 
 ## [2.29.0] - 2026-11-09
 ### Added
