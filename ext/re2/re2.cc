@@ -2966,175 +2966,175 @@ extern "C" void Init_re2(void) {
       reinterpret_cast<VALUE (*)(VALUE)>(re2_set_allocate));
 
   rb_define_method(re2_cMatchData, "string",
-      RUBY_METHOD_FUNC(re2_matchdata_string), 0);
+      re2_matchdata_string, 0);
   rb_define_method(re2_cMatchData, "regexp",
-      RUBY_METHOD_FUNC(re2_matchdata_regexp), 0);
+      re2_matchdata_regexp, 0);
   rb_define_method(re2_cMatchData, "to_a",
-      RUBY_METHOD_FUNC(re2_matchdata_to_a), 0);
+      re2_matchdata_to_a, 0);
   rb_define_method(re2_cMatchData, "size",
-      RUBY_METHOD_FUNC(re2_matchdata_size), 0);
+      re2_matchdata_size, 0);
   rb_define_method(re2_cMatchData, "length",
-      RUBY_METHOD_FUNC(re2_matchdata_size), 0);
+      re2_matchdata_size, 0);
   rb_define_method(re2_cMatchData, "begin",
-      RUBY_METHOD_FUNC(re2_matchdata_begin), 1);
+      re2_matchdata_begin, 1);
   rb_define_method(re2_cMatchData, "end",
-      RUBY_METHOD_FUNC(re2_matchdata_end), 1);
+      re2_matchdata_end, 1);
   rb_define_method(re2_cMatchData, "pre_match",
-      RUBY_METHOD_FUNC(re2_matchdata_pre_match), 0);
+      re2_matchdata_pre_match, 0);
   rb_define_method(re2_cMatchData, "post_match",
-      RUBY_METHOD_FUNC(re2_matchdata_post_match), 0);
+      re2_matchdata_post_match, 0);
   rb_define_method(re2_cMatchData, "offset",
-      RUBY_METHOD_FUNC(re2_matchdata_offset), 1);
+      re2_matchdata_offset, 1);
   rb_define_method(re2_cMatchData, "bytebegin",
-      RUBY_METHOD_FUNC(re2_matchdata_bytebegin), 1);
+      re2_matchdata_bytebegin, 1);
   rb_define_method(re2_cMatchData, "byteend",
-      RUBY_METHOD_FUNC(re2_matchdata_byteend), 1);
+      re2_matchdata_byteend, 1);
   rb_define_method(re2_cMatchData, "byteoffset",
-      RUBY_METHOD_FUNC(re2_matchdata_byteoffset), 1);
+      re2_matchdata_byteoffset, 1);
   rb_define_method(re2_cMatchData, "match_length",
-      RUBY_METHOD_FUNC(re2_matchdata_match_length), 1);
-  rb_define_method(re2_cMatchData, "[]", RUBY_METHOD_FUNC(re2_matchdata_aref),
+      re2_matchdata_match_length, 1);
+  rb_define_method(re2_cMatchData, "[]", re2_matchdata_aref,
       -1);
   rb_define_method(re2_cMatchData, "to_s",
-        RUBY_METHOD_FUNC(re2_matchdata_to_s), 0);
+        re2_matchdata_to_s, 0);
   rb_define_method(re2_cMatchData, "inspect",
-      RUBY_METHOD_FUNC(re2_matchdata_inspect), 0);
+      re2_matchdata_inspect, 0);
   rb_define_method(re2_cMatchData, "deconstruct",
-      RUBY_METHOD_FUNC(re2_matchdata_deconstruct), 0);
+      re2_matchdata_deconstruct, 0);
   rb_define_method(re2_cMatchData, "captures",
-      RUBY_METHOD_FUNC(re2_matchdata_deconstruct), 0);
+      re2_matchdata_deconstruct, 0);
   rb_define_method(re2_cMatchData, "named_captures",
-      RUBY_METHOD_FUNC(re2_matchdata_named_captures), -1);
+      re2_matchdata_named_captures, -1);
   rb_define_method(re2_cMatchData, "names",
-      RUBY_METHOD_FUNC(re2_matchdata_names), 0);
+      re2_matchdata_names, 0);
   rb_define_method(re2_cMatchData, "values_at",
-      RUBY_METHOD_FUNC(re2_matchdata_values_at), -1);
+      re2_matchdata_values_at, -1);
   rb_define_method(re2_cMatchData, "deconstruct_keys",
-      RUBY_METHOD_FUNC(re2_matchdata_deconstruct_keys), 1);
+      re2_matchdata_deconstruct_keys, 1);
   rb_define_method(re2_cMatchData, "initialize_copy",
-      RUBY_METHOD_FUNC(re2_matchdata_initialize_copy), 1);
+      re2_matchdata_initialize_copy, 1);
 
   rb_define_method(re2_cScanner, "string",
-      RUBY_METHOD_FUNC(re2_scanner_string), 0);
+      re2_scanner_string, 0);
   rb_define_method(re2_cScanner, "eof?",
-      RUBY_METHOD_FUNC(re2_scanner_eof), 0);
+      re2_scanner_eof, 0);
   rb_define_method(re2_cScanner, "regexp",
-      RUBY_METHOD_FUNC(re2_scanner_regexp), 0);
+      re2_scanner_regexp, 0);
   rb_define_method(re2_cScanner, "scan",
-      RUBY_METHOD_FUNC(re2_scanner_scan), 0);
+      re2_scanner_scan, 0);
   rb_define_method(re2_cScanner, "rewind",
-      RUBY_METHOD_FUNC(re2_scanner_rewind), 0);
+      re2_scanner_rewind, 0);
   rb_define_method(re2_cScanner, "initialize_copy",
-      RUBY_METHOD_FUNC(re2_scanner_initialize_copy), 1);
+      re2_scanner_initialize_copy, 1);
 
   rb_define_singleton_method(re2_cRegexp, "match_has_endpos_argument?",
-      RUBY_METHOD_FUNC(re2_regexp_match_has_endpos_argument_p), 0);
+      re2_regexp_match_has_endpos_argument_p, 0);
   rb_define_method(re2_cRegexp, "initialize",
-      RUBY_METHOD_FUNC(re2_regexp_initialize), -1);
+      re2_regexp_initialize, -1);
   rb_define_method(re2_cRegexp, "initialize_copy",
-      RUBY_METHOD_FUNC(re2_regexp_initialize_copy), 1);
-  rb_define_method(re2_cRegexp, "ok?", RUBY_METHOD_FUNC(re2_regexp_ok), 0);
-  rb_define_method(re2_cRegexp, "error", RUBY_METHOD_FUNC(re2_regexp_error),
+      re2_regexp_initialize_copy, 1);
+  rb_define_method(re2_cRegexp, "ok?", re2_regexp_ok, 0);
+  rb_define_method(re2_cRegexp, "error", re2_regexp_error,
       0);
   rb_define_method(re2_cRegexp, "error_arg",
-      RUBY_METHOD_FUNC(re2_regexp_error_arg), 0);
+      re2_regexp_error_arg, 0);
   rb_define_method(re2_cRegexp, "program_size",
-      RUBY_METHOD_FUNC(re2_regexp_program_size), 0);
+      re2_regexp_program_size, 0);
   rb_define_method(re2_cRegexp, "options",
-      RUBY_METHOD_FUNC(re2_regexp_options), 0);
+      re2_regexp_options, 0);
   rb_define_method(re2_cRegexp, "number_of_capturing_groups",
-      RUBY_METHOD_FUNC(re2_regexp_number_of_capturing_groups), 0);
+      re2_regexp_number_of_capturing_groups, 0);
   rb_define_method(re2_cRegexp, "named_capturing_groups",
-      RUBY_METHOD_FUNC(re2_regexp_named_capturing_groups), 0);
+      re2_regexp_named_capturing_groups, 0);
   rb_define_method(re2_cRegexp, "named_captures",
-      RUBY_METHOD_FUNC(re2_regexp_named_capturing_groups), 0);
+      re2_regexp_named_capturing_groups, 0);
   rb_define_method(re2_cRegexp, "names",
-      RUBY_METHOD_FUNC(re2_regexp_names), 0);
-  rb_define_method(re2_cRegexp, "match", RUBY_METHOD_FUNC(re2_regexp_match),
+      re2_regexp_names, 0);
+  rb_define_method(re2_cRegexp, "match", re2_regexp_match,
       -1);
-  rb_define_method(re2_cRegexp, "match?", RUBY_METHOD_FUNC(re2_regexp_match_p),
+  rb_define_method(re2_cRegexp, "match?", re2_regexp_match_p,
       1);
   rb_define_method(re2_cRegexp, "partial_match?",
-      RUBY_METHOD_FUNC(re2_regexp_match_p), 1);
-  rb_define_method(re2_cRegexp, "=~", RUBY_METHOD_FUNC(re2_regexp_match_p), 1);
+      re2_regexp_match_p, 1);
+  rb_define_method(re2_cRegexp, "=~", re2_regexp_match_p, 1);
   rb_define_method(re2_cRegexp, "full_match?",
-      RUBY_METHOD_FUNC(re2_regexp_full_match_p), 1);
+      re2_regexp_full_match_p, 1);
   rb_define_method(re2_cRegexp, "scan",
-      RUBY_METHOD_FUNC(re2_regexp_scan), 1);
-  rb_define_method(re2_cRegexp, "to_s", RUBY_METHOD_FUNC(re2_regexp_to_s), 0);
-  rb_define_method(re2_cRegexp, "pattern", RUBY_METHOD_FUNC(re2_regexp_to_s),
+      re2_regexp_scan, 1);
+  rb_define_method(re2_cRegexp, "to_s", re2_regexp_to_s, 0);
+  rb_define_method(re2_cRegexp, "pattern", re2_regexp_to_s,
       0);
-  rb_define_method(re2_cRegexp, "source", RUBY_METHOD_FUNC(re2_regexp_to_s),
+  rb_define_method(re2_cRegexp, "source", re2_regexp_to_s,
       0);
   rb_define_method(re2_cRegexp, "inspect",
-      RUBY_METHOD_FUNC(re2_regexp_inspect), 0);
-  rb_define_method(re2_cRegexp, "utf8?", RUBY_METHOD_FUNC(re2_regexp_utf8),
+      re2_regexp_inspect, 0);
+  rb_define_method(re2_cRegexp, "utf8?", re2_regexp_utf8,
       0);
   rb_define_method(re2_cRegexp, "posix_syntax?",
-      RUBY_METHOD_FUNC(re2_regexp_posix_syntax), 0);
+      re2_regexp_posix_syntax, 0);
   rb_define_method(re2_cRegexp, "longest_match?",
-      RUBY_METHOD_FUNC(re2_regexp_longest_match), 0);
+      re2_regexp_longest_match, 0);
   rb_define_method(re2_cRegexp, "log_errors?",
-      RUBY_METHOD_FUNC(re2_regexp_log_errors), 0);
+      re2_regexp_log_errors, 0);
   rb_define_method(re2_cRegexp, "max_mem",
-      RUBY_METHOD_FUNC(re2_regexp_max_mem), 0);
+      re2_regexp_max_mem, 0);
   rb_define_method(re2_cRegexp, "literal?",
-      RUBY_METHOD_FUNC(re2_regexp_literal), 0);
+      re2_regexp_literal, 0);
   rb_define_method(re2_cRegexp, "never_nl?",
-      RUBY_METHOD_FUNC(re2_regexp_never_nl), 0);
+      re2_regexp_never_nl, 0);
   rb_define_method(re2_cRegexp, "case_sensitive?",
-      RUBY_METHOD_FUNC(re2_regexp_case_sensitive), 0);
+      re2_regexp_case_sensitive, 0);
   rb_define_method(re2_cRegexp, "case_insensitive?",
-      RUBY_METHOD_FUNC(re2_regexp_case_insensitive), 0);
+      re2_regexp_case_insensitive, 0);
   rb_define_method(re2_cRegexp, "casefold?",
-      RUBY_METHOD_FUNC(re2_regexp_case_insensitive), 0);
+      re2_regexp_case_insensitive, 0);
   rb_define_method(re2_cRegexp, "perl_classes?",
-      RUBY_METHOD_FUNC(re2_regexp_perl_classes), 0);
+      re2_regexp_perl_classes, 0);
   rb_define_method(re2_cRegexp, "word_boundary?",
-      RUBY_METHOD_FUNC(re2_regexp_word_boundary), 0);
+      re2_regexp_word_boundary, 0);
   rb_define_method(re2_cRegexp, "one_line?",
-      RUBY_METHOD_FUNC(re2_regexp_one_line), 0);
+      re2_regexp_one_line, 0);
 
   rb_define_singleton_method(re2_cSet, "match_raises_errors?",
-      RUBY_METHOD_FUNC(re2_set_match_raises_errors_p), 0);
+      re2_set_match_raises_errors_p, 0);
   rb_define_singleton_method(re2_cSet, "size?",
-      RUBY_METHOD_FUNC(re2_set_size_p), 0);
+      re2_set_size_p, 0);
   rb_define_method(re2_cSet, "initialize",
-      RUBY_METHOD_FUNC(re2_set_initialize), -1);
+      re2_set_initialize, -1);
   rb_define_method(re2_cSet, "initialize_copy",
-      RUBY_METHOD_FUNC(re2_set_initialize_copy), 1);
-  rb_define_method(re2_cSet, "add", RUBY_METHOD_FUNC(re2_set_add), 1);
-  rb_define_method(re2_cSet, "compile", RUBY_METHOD_FUNC(re2_set_compile), 0);
-  rb_define_method(re2_cSet, "match", RUBY_METHOD_FUNC(re2_set_match), -1);
-  rb_define_method(re2_cSet, "size", RUBY_METHOD_FUNC(re2_set_size), 0);
-  rb_define_method(re2_cSet, "length", RUBY_METHOD_FUNC(re2_set_size), 0);
+      re2_set_initialize_copy, 1);
+  rb_define_method(re2_cSet, "add", re2_set_add, 1);
+  rb_define_method(re2_cSet, "compile", re2_set_compile, 0);
+  rb_define_method(re2_cSet, "match", re2_set_match, -1);
+  rb_define_method(re2_cSet, "size", re2_set_size, 0);
+  rb_define_method(re2_cSet, "length", re2_set_size, 0);
 
   rb_define_module_function(re2_mRE2, "replace",
-      RUBY_METHOD_FUNC(re2_replace), 3);
+      re2_replace, 3);
   rb_define_module_function(re2_mRE2, "Replace",
-      RUBY_METHOD_FUNC(re2_replace), 3);
+      re2_replace, 3);
   rb_define_module_function(re2_mRE2, "global_replace",
-      RUBY_METHOD_FUNC(re2_global_replace), 3);
+      re2_global_replace, 3);
   rb_define_module_function(re2_mRE2, "GlobalReplace",
-      RUBY_METHOD_FUNC(re2_global_replace), 3);
+      re2_global_replace, 3);
   rb_define_module_function(re2_mRE2, "extract",
-      RUBY_METHOD_FUNC(re2_extract), 3);
+      re2_extract, 3);
   rb_define_module_function(re2_mRE2, "QuoteMeta",
-      RUBY_METHOD_FUNC(re2_escape), 1);
+      re2_escape, 1);
   rb_define_module_function(re2_mRE2, "escape",
-      RUBY_METHOD_FUNC(re2_escape), 1);
+      re2_escape, 1);
   rb_define_module_function(re2_mRE2, "quote",
-      RUBY_METHOD_FUNC(re2_escape), 1);
+      re2_escape, 1);
   rb_define_singleton_method(re2_cRegexp, "escape",
-      RUBY_METHOD_FUNC(re2_escape), 1);
+      re2_escape, 1);
   rb_define_singleton_method(re2_cRegexp, "quote",
-      RUBY_METHOD_FUNC(re2_escape), 1);
+      re2_escape, 1);
 
   // (see RE2::Regexp#initialize)
   rb_define_singleton_method(re2_cRegexp, "compile",
-      RUBY_METHOD_FUNC(rb_class_new_instance), -1);
+      rb_class_new_instance, -1);
 
-  rb_define_module_function(rb_mKernel, "RE2", RUBY_METHOD_FUNC(re2_re2), -1);
+  rb_define_module_function(rb_mKernel, "RE2", re2_re2, -1);
 
   /* Create the symbols used in options. */
   id_utf8 = rb_intern("utf8");
