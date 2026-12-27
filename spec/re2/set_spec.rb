@@ -307,6 +307,21 @@ RSpec.describe RE2::Set do
 
       expect(threads.map(&:value)).to all(eq([0, 1, 2]))
     end
+
+    it "can be run concurrently with text long enough to release the GVL" do
+      set = RE2::Set.new
+      set.add("abc")
+      set.add("def")
+      set.add("ghi")
+      set.compile
+      text = "abcdefghi" + "!" * 4096
+
+      threads = 10.times.map do
+        Thread.new { set.match(text, exception: false) }
+      end
+
+      expect(threads.map(&:value)).to all(eq([0, 1, 2]))
+    end
   end
 
   describe "#size" do

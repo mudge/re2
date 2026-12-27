@@ -375,6 +375,9 @@ VM Lock (GVL) during `RE2::Regexp#match`, `RE2::Regexp#match?`,
 `RE2::Regexp#full_match?`, `RE2.replace`, `RE2.global_replace`, `RE2.extract`
 and `RE2::Set#match` on every platform except Windows.
 
+As releasing the GVL takes longer than matching a short string, re2 only does so
+for text of 4,096 bytes or more.
+
 It is safe for another thread to modify a string while it is being matched as
 re2 works from a snapshot of it.
 

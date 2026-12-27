@@ -805,6 +805,17 @@ RSpec.describe RE2::Regexp do
       expect(threads.map(&:value)).to all(eq(["one", "two"]))
     end
 
+    it "can be run concurrently with text long enough to release the GVL" do
+      re = RE2::Regexp.new('(\w+)\s(\w+)')
+      text = "one two" + "!" * 4096
+
+      threads = 10.times.map do
+        Thread.new { re.match(text).values_at(1, 2) }
+      end
+
+      expect(threads.map(&:value)).to all(eq(["one", "two"]))
+    end
+
     it "supports patterns with many capturing groups" do
       re = RE2::Regexp.new("(a)" * 200)
 
@@ -860,6 +871,17 @@ RSpec.describe RE2::Regexp do
 
       threads = 10.times.map do
         Thread.new { re.match?("one two") }
+      end
+
+      expect(threads.map(&:value)).to all(eq(true))
+    end
+
+    it "can be run concurrently with text long enough to release the GVL" do
+      re = RE2::Regexp.new('(\w+)\s(\w+)')
+      text = "!" * 4096 + "one two"
+
+      threads = 10.times.map do
+        Thread.new { re.match?(text) }
       end
 
       expect(threads.map(&:value)).to all(eq(true))
@@ -1104,6 +1126,17 @@ RSpec.describe RE2::Regexp do
 
       threads = 10.times.map do
         Thread.new { re.full_match?("alice 123") }
+      end
+
+      expect(threads.map(&:value)).to all(eq(true))
+    end
+
+    it "can be run concurrently with text long enough to release the GVL" do
+      re = RE2::Regexp.new('(\w+) (\d+)')
+      text = "a" * 4096 + " 123"
+
+      threads = 10.times.map do
+        Thread.new { re.full_match?(text) }
       end
 
       expect(threads.map(&:value)).to all(eq(true))

@@ -59,6 +59,12 @@ typedef struct {
   bool compiled;
 } re2_set;
 
+static const long GVL_RELEASE_MIN_LENGTH = 4096;
+
+static bool re2_hold_gvl(VALUE text) {
+  return RSTRING_LEN(text) < GVL_RELEASE_MIN_LENGTH;
+}
+
 struct nogvl_match_arg {
   const RE2 *pattern;
   re2::StringPiece text;
@@ -88,7 +94,8 @@ static bool re2_match_without_gvl(
     const RE2 *pattern, VALUE text, size_t startpos, size_t endpos,
     RE2::Anchor anchor, re2::StringPiece *matches, int n,
     const char **text_ptr = nullptr) {
-  VALUE safe_text = rb_str_no_gvl_safe_acquire(text);
+  bool hold_gvl = re2_hold_gvl(text);
+  VALUE safe_text = hold_gvl ? text : rb_str_no_gvl_safe_acquire(text);
 
   nogvl_match_arg arg;
   arg.pattern = pattern;
@@ -102,6 +109,11 @@ static bool re2_match_without_gvl(
   arg.matches = matches;
   arg.n = n;
   arg.matched = false;
+
+  if (hold_gvl) {
+    nogvl_match(&arg);
+    return arg.matched;
+  }
 
   /* Abseil's synchronization primitives (SRWLOCK, SleepConditionVariableSRW)
    * are incompatible with Ruby's Win32 Mutex-based GVL, causing
@@ -139,7 +151,13 @@ static VALUE nogvl_call_run(VALUE ptr) {
   return Qnil;
 }
 
-static int re2_protect_without_gvl(void *(*func)(void *), void *arg) {
+static int re2_protect_without_gvl(void *(*func)(void *), void *arg,
+    bool hold_gvl) {
+  if (hold_gvl) {
+    func(arg);
+    return 0;
+  }
+
   nogvl_call call = {func, arg};
   int state;
 
@@ -1962,10 +1980,10 @@ static VALUE re2_regexp_named_capturing_groups(const VALUE self) {
  *     r.match('woo', 0) #=> true
  *     r.match('woo', 1) #=> #<RE2::MatchData "woo" 1:"o">
  *     r.match('woo', 2) #=> #<RE2::MatchData "woo" 1:"o" 2:"o">
- * @note The GVL is released while matching so, before Ruby 4.1, another
- *   thread must not call `String#-@` or `String#dedup` on a frozen string
- *   given to this method until it returns, see
- *   {file:README.md#Using_multiple_threads Using multiple threads}.
+ * @note The GVL is released while matching text of 4,096 bytes or more so,
+ *   before Ruby 4.1, another thread must not call `String#-@` or
+ *   `String#dedup` on a frozen string given to this method until it returns,
+ *   see {file:README.md#Using_multiple_threads Using multiple threads}.
  */
 static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
   re2_pattern *p;
@@ -2137,10 +2155,10 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
  * @param [String, Symbol, nil] text the text to search; `nil` returns `false`
  * @return [Boolean] whether the match was successful
  * @raise [TypeError] if text cannot be coerced to a `String`
- * @note The GVL is released while matching so, before Ruby 4.1, another
- *   thread must not call `String#-@` or `String#dedup` on a frozen string
- *   given to this method until it returns, see
- *   {file:README.md#Using_multiple_threads Using multiple threads}.
+ * @note The GVL is released while matching text of 4,096 bytes or more so,
+ *   before Ruby 4.1, another thread must not call `String#-@` or
+ *   `String#dedup` on a frozen string given to this method until it returns,
+ *   see {file:README.md#Using_multiple_threads Using multiple threads}.
  */
 static VALUE re2_regexp_match_p(const VALUE self, VALUE text) {
   if (NIL_P(text)) {
@@ -2166,10 +2184,10 @@ static VALUE re2_regexp_match_p(const VALUE self, VALUE text) {
  * @param [String, Symbol, nil] text the text to search; `nil` returns `false`
  * @return [Boolean] whether the match was successful
  * @raise [TypeError] if text cannot be coerced to a `String`
- * @note The GVL is released while matching so, before Ruby 4.1, another
- *   thread must not call `String#-@` or `String#dedup` on a frozen string
- *   given to this method until it returns, see
- *   {file:README.md#Using_multiple_threads Using multiple threads}.
+ * @note The GVL is released while matching text of 4,096 bytes or more so,
+ *   before Ruby 4.1, another thread must not call `String#-@` or
+ *   `String#dedup` on a frozen string given to this method until it returns,
+ *   see {file:README.md#Using_multiple_threads Using multiple threads}.
  */
 static VALUE re2_regexp_full_match_p(const VALUE self, VALUE text) {
   if (NIL_P(text)) {
@@ -2262,10 +2280,10 @@ static VALUE re2_regexp_match_has_endpos_argument_p(VALUE) {
  *   RE2.replace("hello there", "hello", "howdy") #=> "howdy there"
  *   re2 = RE2::Regexp.new("hel+o")
  *   RE2.replace("hello there", re2, "yo")        #=> "yo there"
- * @note The GVL is released while matching so, before Ruby 4.1, another
- *   thread must not call `String#-@` or `String#dedup` on a frozen string
- *   given to this method until it returns, see
- *   {file:README.md#Using_multiple_threads Using multiple threads}.
+ * @note The GVL is released while matching text of 4,096 bytes or more so,
+ *   before Ruby 4.1, another thread must not call `String#-@` or
+ *   `String#dedup` on a frozen string given to this method until it returns,
+ *   see {file:README.md#Using_multiple_threads Using multiple threads}.
  */
 static VALUE re2_replace(VALUE, VALUE str, VALUE pattern,
     VALUE rewrite) {
@@ -2306,7 +2324,8 @@ static VALUE re2_replace(VALUE, VALUE str, VALUE pattern,
     arg.rewrite = re2::StringPiece(
         RSTRING_PTR(safe_rewrite), RSTRING_LEN(safe_rewrite));
 
-    state = re2_protect_without_gvl(nogvl_replace, &arg);
+    state = re2_protect_without_gvl(nogvl_replace, &arg,
+        re2_hold_gvl(str));
 
     if (!state) {
       result = encoded_str_new(str_as_string.data(), str_as_string.size(),
@@ -2349,10 +2368,10 @@ static VALUE re2_replace(VALUE, VALUE str, VALUE pattern,
  *   re2 = RE2::Regexp.new("oo?")
  *   RE2.global_replace("whoops-doops", re2, "e") #=> "wheps-deps"
  *   RE2.global_replace("hello there", "e", "i")  #=> "hillo thiri"
- * @note The GVL is released while matching so, before Ruby 4.1, another
- *   thread must not call `String#-@` or `String#dedup` on a frozen string
- *   given to this method until it returns, see
- *   {file:README.md#Using_multiple_threads Using multiple threads}.
+ * @note The GVL is released while matching text of 4,096 bytes or more so,
+ *   before Ruby 4.1, another thread must not call `String#-@` or
+ *   `String#dedup` on a frozen string given to this method until it returns,
+ *   see {file:README.md#Using_multiple_threads Using multiple threads}.
  */
 static VALUE re2_global_replace(VALUE, VALUE str, VALUE pattern,
                                VALUE rewrite) {
@@ -2395,7 +2414,8 @@ static VALUE re2_global_replace(VALUE, VALUE str, VALUE pattern,
     arg.rewrite = re2::StringPiece(
         RSTRING_PTR(safe_rewrite), RSTRING_LEN(safe_rewrite));
 
-    state = re2_protect_without_gvl(nogvl_global_replace, &arg);
+    state = re2_protect_without_gvl(nogvl_global_replace, &arg,
+        re2_hold_gvl(str));
 
     if (!state) {
       result = encoded_str_new(str_as_string.data(), str_as_string.size(),
@@ -2440,10 +2460,10 @@ static VALUE re2_global_replace(VALUE, VALUE str, VALUE pattern,
  *   RE2.extract("alice@example.com", '(\w+)@(\w+)', '\2-\1')
  *   #=> "example-alice"
  *   RE2.extract("no match", '(\d+)', '\1') #=> nil
- * @note The GVL is released while matching so, before Ruby 4.1, another
- *   thread must not call `String#-@` or `String#dedup` on a frozen string
- *   given to this method until it returns, see
- *   {file:README.md#Using_multiple_threads Using multiple threads}.
+ * @note The GVL is released while matching text of 4,096 bytes or more so,
+ *   before Ruby 4.1, another thread must not call `String#-@` or
+ *   `String#dedup` on a frozen string given to this method until it returns,
+ *   see {file:README.md#Using_multiple_threads Using multiple threads}.
  */
 static VALUE re2_extract(VALUE, VALUE text, VALUE pattern,
     VALUE rewrite) {
@@ -2486,7 +2506,8 @@ static VALUE re2_extract(VALUE, VALUE text, VALUE pattern,
     arg.out = &out;
     arg.extracted = false;
 
-    state = re2_protect_without_gvl(nogvl_extract, &arg);
+    state = re2_protect_without_gvl(nogvl_extract, &arg,
+        re2_hold_gvl(safe_text));
 
     if (!state && arg.extracted) {
       result = encoded_str_new(out.data(), out.size(),
@@ -2824,10 +2845,10 @@ static VALUE re2_set_size_p(VALUE) {
  *     set.add("def")
  *     set.compile
  *     set.match("abcdef", exception: true) #=> [0, 1]
- * @note The GVL is released while matching so, before Ruby 4.1, another
- *   thread must not call `String#-@` or `String#dedup` on a frozen string
- *   given to this method until it returns, see
- *   {file:README.md#Using_multiple_threads Using multiple threads}.
+ * @note The GVL is released while matching text of 4,096 bytes or more so,
+ *   before Ruby 4.1, another thread must not call `String#-@` or
+ *   `String#dedup` on a frozen string given to this method until it returns,
+ *   see {file:README.md#Using_multiple_threads Using multiple threads}.
  */
 static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
   VALUE str, options;
@@ -2860,7 +2881,8 @@ static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
     return rb_ary_new();
   }
 
-  VALUE safe_str = rb_str_no_gvl_safe_acquire(str);
+  bool hold_gvl = re2_hold_gvl(str);
+  VALUE safe_str = hold_gvl ? str : rb_str_no_gvl_safe_acquire(str);
 #ifdef HAVE_ERROR_INFO_ARGUMENT
   RE2::Set::ErrorInfo e;
 #endif
@@ -2879,7 +2901,7 @@ static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
     arg.error_info = raise_exception ? &e : nullptr;
 #endif
 
-    state = re2_protect_without_gvl(nogvl_set_match, &arg);
+    state = re2_protect_without_gvl(nogvl_set_match, &arg, hold_gvl);
 
     if (!state) {
       result = rb_ary_new2(v.size());
@@ -2890,7 +2912,9 @@ static VALUE re2_set_match(int argc, VALUE *argv, const VALUE self) {
     }
   }
 
-  rb_str_no_gvl_safe_release(str, safe_str);
+  if (!hold_gvl) {
+    rb_str_no_gvl_safe_release(str, safe_str);
+  }
   RB_GC_GUARD(safe_str);
 
   if (state) {

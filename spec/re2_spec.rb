@@ -104,6 +104,17 @@ RSpec.describe RE2 do
       expect(threads.map(&:value)).to all(eq("two one"))
     end
 
+    it "can be run concurrently with text long enough to release the GVL" do
+      re = RE2::Regexp.new('(\w+)\s(\w+)')
+      text = "one two" + "!" * 4096
+
+      threads = 10.times.map do
+        Thread.new { RE2.replace(text, re, '\2 \1') }
+      end
+
+      expect(threads.map(&:value)).to all(eq("two one" + "!" * 4096))
+    end
+
     it "can be run concurrently with the same string pattern" do
       re = '(\w+)\s(\w+)'
 
@@ -230,6 +241,17 @@ RSpec.describe RE2 do
       expect(threads.map(&:value)).to all(eq("two one four three"))
     end
 
+    it "can be run concurrently with text long enough to release the GVL" do
+      re = RE2::Regexp.new('(\w+)\s(\w+)')
+      text = "one two three four" + "!" * 4096
+
+      threads = 10.times.map do
+        Thread.new { RE2.global_replace(text, re, '\2 \1') }
+      end
+
+      expect(threads.map(&:value)).to all(eq("two one four three" + "!" * 4096))
+    end
+
     it "can be run concurrently with the same string pattern" do
       re = '(\w+)\s(\w+)'
 
@@ -339,6 +361,17 @@ RSpec.describe RE2 do
 
       threads = 10.times.map do
         Thread.new { RE2.extract("alice@example", re, '\2-\1') }
+      end
+
+      expect(threads.map(&:value)).to all(eq("example-alice"))
+    end
+
+    it "can be run concurrently with text long enough to release the GVL" do
+      re = RE2::Regexp.new('(\w+)@(\w+)')
+      text = "alice@example" + "!" * 4096
+
+      threads = 10.times.map do
+        Thread.new { RE2.extract(text, re, '\2-\1') }
       end
 
       expect(threads.map(&:value)).to all(eq("example-alice"))
