@@ -598,8 +598,8 @@ static VALUE re2_scanner_initialize_copy(VALUE self, VALUE other) {
 
 /*
  * Scan the given text incrementally for matches using
- * {https://github.com/google/re2/blob/bc0faab533e2b27b85b8ad312abf061e33ed6b5d/re2/re2.h#L447-L463
- * `FindAndConsume`}, returning an array of submatches on each subsequent
+ * {https://github.com/google/re2/blob/bc0faab533e2b27b85b8ad312abf061e33ed6b5d/re2/re2.h#L562-L588
+ * `Match`}, returning an array of submatches on each subsequent
  * call. Returns `nil` if no matches are found or an empty array for every
  * match if the pattern has no capturing groups.
  *
@@ -619,10 +619,6 @@ static VALUE re2_scanner_scan(VALUE self) {
   re2_scanner *c = unwrap_re2_scanner(self);
   re2_pattern *p = unwrap_re2_regexp(c->regexp);
 
-  std::vector<RE2::Arg> argv(c->number_of_capturing_groups);
-  std::vector<RE2::Arg*> args(c->number_of_capturing_groups);
-  std::vector<re2::StringPiece> matches(c->number_of_capturing_groups);
-
   if (c->eof) {
     return Qnil;
   }
@@ -631,17 +627,31 @@ static VALUE re2_scanner_scan(VALUE self) {
       RSTRING_LEN(c->text) - c->offset);
   re2::StringPiece::size_type original_input_size = input.size();
 
-  for (int i = 0; i < c->number_of_capturing_groups; ++i) {
-    argv[i] = &matches[i];
-    args[i] = &argv[i];
-  }
+  VALUE matches_buffer;
+  re2::StringPiece *matches = ALLOCV_N(re2::StringPiece, matches_buffer,
+      c->number_of_capturing_groups + 1);
 
-  if (RE2::FindAndConsumeN(&input, *p->pattern, args.data(),
-        c->number_of_capturing_groups)) {
+  nogvl_match_arg arg;
+  arg.pattern = p->pattern;
+  arg.text = input;
+  arg.startpos = 0;
+  arg.endpos = input.size();
+  arg.anchor = RE2::UNANCHORED;
+  arg.matches = matches;
+  arg.n = c->number_of_capturing_groups + 1;
+  arg.matched = false;
+  nogvl_match(&arg);
+
+  VALUE result = Qnil;
+
+  if (arg.matched) {
+    input.remove_prefix(matches[0].data() - input.data() + matches[0].size());
+    matches += 1;
+
     re2::StringPiece::size_type new_input_size = input.size();
     bool input_advanced = new_input_size < original_input_size;
 
-    VALUE result = rb_ary_new2(c->number_of_capturing_groups);
+    result = rb_ary_new2(c->number_of_capturing_groups);
 
     for (int i = 0; i < c->number_of_capturing_groups; ++i) {
       if (matches[i].data() == nullptr) {
@@ -680,11 +690,11 @@ static VALUE re2_scanner_scan(VALUE self) {
     }
 
     c->offset = RSTRING_LEN(c->text) - input.size();
-
-    return result;
-  } else {
-    return Qnil;
   }
+
+  ALLOCV_END(matches_buffer);
+
+  return result;
 }
 
 static re2_match_range *re2_matchdata_find_match(VALUE idx, const VALUE self) {
@@ -2207,8 +2217,8 @@ static VALUE re2_regexp_full_match_p(const VALUE self, VALUE text) {
 
 /*
  * Returns a {RE2::Scanner} for scanning the given text incrementally with
- * {https://github.com/google/re2/blob/bc0faab533e2b27b85b8ad312abf061e33ed6b5d/re2/re2.h#L447-L463
- * `FindAndConsume`}.
+ * {https://github.com/google/re2/blob/bc0faab533e2b27b85b8ad312abf061e33ed6b5d/re2/re2.h#L562-L588
+ * `Match`}.
  *
  * @param [text] text the text to scan incrementally
  * @return [RE2::Scanner] an `Enumerable` {RE2::Scanner} object
@@ -2223,8 +2233,8 @@ static VALUE re2_regexp_scan(const VALUE self, VALUE text) {
 
   re2_pattern *p = unwrap_re2_regexp(self);
   re2_scanner *c;
-  VALUE scanner = rb_class_new_instance(0, 0, re2_cScanner);
-  TypedData_Get_Struct(scanner, re2_scanner, &re2_scanner_data_type, c);
+  VALUE scanner = TypedData_Make_Struct(re2_cScanner, re2_scanner,
+      &re2_scanner_data_type, c);
 
   RB_OBJ_WRITE(scanner, &c->regexp, self);
   RB_OBJ_WRITE(scanner, &c->text, text);
