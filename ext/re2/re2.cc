@@ -2122,8 +2122,8 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
     VALUE matchdata = Qnil;
 
     if (matched) {
-      matchdata = rb_class_new_instance(0, 0, re2_cMatchData);
-      TypedData_Get_Struct(matchdata, re2_matchdata, &re2_matchdata_data_type, m);
+      matchdata = TypedData_Make_Struct(re2_cMatchData, re2_matchdata,
+          &re2_matchdata_data_type, m);
 
       m->matches = ALLOC_N(re2_match_range, n);
       m->number_of_matches = n;
