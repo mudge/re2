@@ -378,16 +378,16 @@ and `RE2::Set#match` on every platform except Windows.
 It is safe for another thread to modify a string while it is being matched as
 re2 works from a snapshot of it.
 
-> [!WARNING]
-> Do not call `String#-@` or `String#dedup` from another thread on a frozen
-> string while it is being matched if it is an instance of a subclass of
-> `String`, has instance variables or has a singleton class. Ruby may replace
-> the contents of such a string with an existing copy and free the original
-> while RE2 is still reading it, which can crash or return the wrong result.
+Before Ruby 4.1, two rare situations can crash a match or return the wrong
+result while the GVL is released:
 
-Before Ruby 4.1, the garbage collector can also crash a match in another thread
-if it compacts the heap (e.g. with `GC.compact` or `GC.auto_compact`) while RE2
-is reading a short string.
+* Another thread calls `String#-@` or `String#dedup` on a frozen string while it
+  is being matched and that string is an instance of a subclass of `String`,
+  has instance variables or has a singleton class. Ruby may replace the
+  contents of such a string with an existing copy and free the original while
+  RE2 is still reading it.
+* The garbage collector compacts the heap (e.g. with `GC.compact` or
+  `GC.auto_compact`) while RE2 is reading a short string.
 
 ## Requirements
 
