@@ -5,6 +5,28 @@ project adheres to [Semantic Versioning](http://semver.org/).
 Older versions are detailed as [GitHub
 releases](https://github.com/mudge/re2/releases) for this project.
 
+## [2.31.0] - 2026-12-31
+### Added
+- Accept the same startpos, endpos and anchor options as RE2::Regexp#match in
+  RE2::Regexp#match? to check for a match within part of some text or with
+  anchoring without extracting anything.
+
+### Changed
+- Only release the GVL for text of 4,096 bytes or more in RE2::Regexp#match,
+  #match?, #full_match?, RE2.replace, RE2.global_replace, RE2.extract and
+  RE2::Set#match. Releasing it takes longer than matching a short string so
+  this makes matching short text two to five times faster, particularly when
+  several threads are busy, but other threads can no longer run during such a
+  match.
+- Speed up RE2::Regexp#match by allocating the resulting RE2::MatchData
+  directly.
+- Speed up RE2::Scanner#scan and RE2::Regexp#scan by around 20% by matching
+  directly instead of using RE2's FindAndConsumeN.
+
+### Fixed
+- Fix 86 "use of ANYARGS is deprecated" warnings when compiling the extension
+  with Ruby 4.1.
+
 ## [2.30.0] - 2026-12-27
 ### Added
 - Add support for Ruby 4.1 in precompiled, native gems.
@@ -553,8 +575,8 @@ releases](https://github.com/mudge/re2/releases) for this project.
 ### Fixed
 - In Ruby 1.9.2 and later, re2 will now set the correct encoding for strings.
 
-[2.30.0.beta2]: https://github.com/mudge/re2/releases/tag/v2.30.0.beta2
-[2.30.0.beta1]: https://github.com/mudge/re2/releases/tag/v2.30.0.beta1
+[2.31.0]: https://github.com/mudge/re2/releases/tag/v2.31.0
+[2.30.0]: https://github.com/mudge/re2/releases/tag/v2.30.0
 [2.29.0]: https://github.com/mudge/re2/releases/tag/v2.29.0
 [2.28.0]: https://github.com/mudge/re2/releases/tag/v2.28.0
 [2.27.0]: https://github.com/mudge/re2/releases/tag/v2.27.0
