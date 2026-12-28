@@ -886,6 +886,84 @@ RSpec.describe RE2::Regexp do
 
       expect(threads.map(&:value)).to all(eq(true))
     end
+
+    it "only matches from the given startpos" do
+      re = RE2::Regexp.new('\d+')
+
+      expect(re.match?("123 abc", startpos: 3)).to eq(false)
+    end
+
+    it "only matches up to the given endpos" do
+      skip "Underlying RE2::Match does not have endpos argument" unless RE2::Regexp.match_has_endpos_argument?
+
+      re = RE2::Regexp.new('\d+')
+
+      expect(re.match?("abc 123", endpos: 3)).to eq(false)
+    end
+
+    it "matches between the given startpos and endpos" do
+      skip "Underlying RE2::Match does not have endpos argument" unless RE2::Regexp.match_has_endpos_argument?
+
+      re = RE2::Regexp.new('\d+')
+
+      expect(re.match?("abc 123 def", startpos: 3, endpos: 7)).to eq(true)
+    end
+
+    it "only matches at the start of the text if anchored at the start" do
+      re = RE2::Regexp.new('\d+')
+
+      expect(re.match?("abc 123", anchor: :anchor_start)).to eq(false)
+    end
+
+    it "only matches the text from startpos to endpos if anchored at both ends" do
+      re = RE2::Regexp.new('\d+')
+
+      expect(re.match?("abc 123", startpos: 4, anchor: :anchor_both)).to eq(true)
+    end
+
+    it "returns true or false even if given a number of submatches" do
+      re = RE2::Regexp.new('(\d+)')
+
+      expect(re.match?("abc 123", submatches: 1)).to eq(true)
+    end
+
+    it "returns false if given nil and options" do
+      re = RE2::Regexp.new('\d+')
+
+      expect(re.match?(nil, startpos: 1)).to eq(false)
+    end
+
+    it "returns false if the pattern is invalid and options are given" do
+      re = RE2::Regexp.new('???', log_errors: false)
+
+      expect(re.match?("abc", startpos: 1)).to eq(false)
+    end
+
+    it "raises an argument error if given an invalid anchor" do
+      re = RE2::Regexp.new('\d+')
+
+      expect { re.match?("abc 123", anchor: :middle) }.to raise_error(ArgumentError)
+    end
+
+    it "raises an argument error if given a negative startpos" do
+      re = RE2::Regexp.new('\d+')
+
+      expect { re.match?("abc 123", startpos: -1) }.to raise_error(ArgumentError)
+    end
+
+    it "raises an argument error if given a startpos after the endpos" do
+      skip "Underlying RE2::Match does not have endpos argument" unless RE2::Regexp.match_has_endpos_argument?
+
+      re = RE2::Regexp.new('\d+')
+
+      expect { re.match?("abc 123", startpos: 5, endpos: 2) }.to raise_error(ArgumentError)
+    end
+
+    it "raises a type error if given options that cannot be coerced to a hash" do
+      re = RE2::Regexp.new('\d+')
+
+      expect { re.match?("abc 123", 1) }.to raise_error(TypeError)
+    end
   end
 
   describe "#partial_match?" do

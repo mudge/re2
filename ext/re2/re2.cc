@@ -1909,6 +1909,9 @@ static VALUE re2_regexp_named_capturing_groups(const VALUE self) {
   return capturing_groups;
 }
 
+static VALUE re2_regexp_match_with(int argc, VALUE *argv, const VALUE self,
+    bool predicate);
+
 /*
  * General matching: match the pattern against the given `text` using
  * {https://github.com/google/re2/blob/bc0faab533e2b27b85b8ad312abf061e33ed6b5d/re2/re2.h#L562-L588
@@ -1996,6 +1999,11 @@ static VALUE re2_regexp_named_capturing_groups(const VALUE self) {
  *   see {file:README.md#Using_multiple_threads Using multiple threads}.
  */
 static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
+  return re2_regexp_match_with(argc, argv, self, false);
+}
+
+static VALUE re2_regexp_match_with(int argc, VALUE *argv, const VALUE self,
+    bool predicate) {
   re2_pattern *p;
   re2_matchdata *m;
   VALUE text, options;
@@ -2021,7 +2029,7 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
   RE2::Anchor anchor = RE2::UNANCHORED;
 
   if (RTEST(options)) {
-    if (RB_INTEGER_TYPE_P(options)) {
+    if (!predicate && RB_INTEGER_TYPE_P(options)) {
       n = NUM2INT(options);
 
       if (n < 0) {
@@ -2095,6 +2103,10 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
     }
 
     n = p->pattern->NumberOfCapturingGroups();
+  }
+
+  if (predicate) {
+    n = 0;
   }
 
   if (startpos > endpos) {
@@ -2187,6 +2199,53 @@ static VALUE re2_regexp_match_p(const VALUE self, VALUE text) {
 }
 
 /*
+ * Returns true if the pattern matches the given text, optionally limiting
+ * where it can match in the same way as {#match}.
+ *
+ * @overload match?(text)
+ *   Returns true if the pattern matches any substring of the given text.
+ *
+ *   @param [String, Symbol, nil] text the text to search; `nil` returns `false`
+ *   @return [Boolean] whether the match was successful
+ *   @raise [TypeError] if text cannot be coerced to a `String`
+ *
+ * @overload match?(text, options)
+ *   Returns true if the pattern matches the given text between the given
+ *   offsets and with the given anchoring.
+ *
+ *   @param [String, Symbol, nil] text the text to search; `nil` returns `false`
+ *   @param [Hash] options the options with which to perform the match
+ *   @option options [Integer] :startpos (0) offset at which to start matching
+ *   @option options [Integer] :endpos offset at which to stop matching, defaults to the text length
+ *   @option options [Symbol] :anchor (:unanchored) one of :unanchored, :anchor_start, :anchor_both to anchor the match
+ *   @return [Boolean] whether the match was successful
+ *   @raise [ArgumentError] if given an invalid anchor, a negative startpos or
+ *     endpos or a startpos greater than the endpos
+ *   @raise [TypeError] if text or the options cannot be coerced
+ *   @raise [RE2::Regexp::UnsupportedError] if given an endpos argument on a
+ *     version of RE2 that does not support it
+ *   @example
+ *     re = RE2::Regexp.new('\d+')
+ *     re.match?("abc 123")                        #=> true
+ *     re.match?("abc 123", endpos: 3)             #=> false
+ *     re.match?("abc 123", anchor: :anchor_start) #=> false
+ * @note The GVL is released while matching text of 4,096 bytes or more so,
+ *   before Ruby 4.1, another thread must not call `String#-@` or
+ *   `String#dedup` on a frozen string given to this method until it returns,
+ *   see {file:README.md#Using_multiple_threads Using multiple threads}.
+ */
+static VALUE re2_regexp_match_p_with_options(int argc, VALUE *argv,
+    const VALUE self) {
+  rb_check_arity(argc, 1, 2);
+
+  if (argc == 1 || !RTEST(argv[1])) {
+    return re2_regexp_match_p(self, argv[0]);
+  }
+
+  return BOOL2RUBY(RTEST(re2_regexp_match_with(argc, argv, self, true)));
+}
+
+/*
  * Returns true if the pattern matches the given text using
  * {https://github.com/google/re2/blob/bc0faab533e2b27b85b8ad312abf061e33ed6b5d/re2/re2.h#L376-L411
  * `FullMatch`}.
@@ -2255,8 +2314,8 @@ static VALUE re2_regexp_scan(const VALUE self, VALUE text) {
  * Returns whether the underlying RE2 version supports passing an `endpos`
  * argument to
  * {https://github.com/google/re2/blob/bc0faab533e2b27b85b8ad312abf061e33ed6b5d/re2/re2.h#L562-L588
- * Match}. If not, {RE2::Regexp#match} will raise an error if attempting to
- * pass an `endpos`.
+ * Match}. If not, {RE2::Regexp#match} and {RE2::Regexp#match?} will raise an
+ * error if attempting to pass an `endpos`.
  *
  * @return [Boolean] whether the underlying
  *   {https://github.com/google/re2/blob/bc0faab533e2b27b85b8ad312abf061e33ed6b5d/re2/re2.h#L562-L588
@@ -3062,8 +3121,8 @@ extern "C" void Init_re2(void) {
       re2_regexp_names, 0);
   rb_define_method(re2_cRegexp, "match", re2_regexp_match,
       -1);
-  rb_define_method(re2_cRegexp, "match?", re2_regexp_match_p,
-      1);
+  rb_define_method(re2_cRegexp, "match?",
+      re2_regexp_match_p_with_options, -1);
   rb_define_method(re2_cRegexp, "partial_match?",
       re2_regexp_match_p, 1);
   rb_define_method(re2_cRegexp, "=~", re2_regexp_match_p, 1);

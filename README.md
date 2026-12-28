@@ -137,6 +137,19 @@ RE2('h.*o').partial_match?("hello") #=> true
 RE2('e').partial_match?("hello")    #=> true
 ```
 
+To ask only whether a regular expression matches, use these methods or
+[`RE2::Regexp#match?`](https://mudge.name/re2/RE2/Regexp.html#match%3F-instance_method):
+they always return `true` or `false` and are the fastest way to match as
+nothing is extracted. `match?` does the same as `partial_match?` and can also
+be limited to part of the text or anchored with the same `startpos`, `endpos`
+and `anchor` options as `RE2::Regexp#match`:
+
+```ruby
+RE2('\d+').match?("abc 123")                        #=> true
+RE2('\d+').match?("abc 123", endpos: 3)             #=> false
+RE2('\d+').match?("abc 123", anchor: :anchor_start) #=> false
+```
+
 ### Submatch extraction
 
 > [!TIP]
@@ -272,7 +285,9 @@ m = RE2('(\w+):(\d+)').full_match("ruby:1234", submatches: 1)
 > If the regular expression has no capturing groups or you pass `submatches:
 > 0`, the matching method will behave like its `full_match?` or
 > `partial_match?` form and only return `true` or `false` rather than
-> `RE2::MatchData`.
+> `RE2::MatchData`. Don't rely on this to ask whether a regular expression
+> matches: use `full_match?`, `partial_match?` or `match?` instead, which
+> return `true` or `false` whatever the regular expression.
 
 ### Scanning text incrementally
 
