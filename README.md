@@ -304,6 +304,22 @@ end
 # ["4"]
 ```
 
+If you want the overall match, any named groups or their offsets within the whole text, you can use [`RE2::Scanner#each_match`](https://mudge.name/re2/RE2/Scanner.html#each_match-instance_method) to consume each match as an [`RE2::MatchData`](https://mudge.name/re2/RE2/MatchData.html) instead, even if the pattern has no capturing groups:
+
+```ruby
+scanner = RE2('\d+').scan("1 22 333")
+scanner.each_match do |match|
+  puts "#{match} at #{match.begin(0)}"
+end
+# 1 at 0
+# 22 at 2
+# 333 at 5
+```
+
+[`RE2::Scanner#match`](https://mudge.name/re2/RE2/Scanner.html#match-instance_method) returns just the next match as an `RE2::MatchData`, as [`RE2::Scanner#scan`](https://mudge.name/re2/RE2/Scanner.html#scan-instance_method) does as an array.
+
+The scanner only searches the text after the previous match, as RE2's `FindAndConsume` does, so `^` and `\b` can match immediately after the previous match. An empty match uses up no text. When the scanner finds an empty match ahead of where its search started, the next search therefore starts at that match and can find it again before the scanner moves past it. An empty match at the end of the text is only found once: `RE2('(?m)$').scan("a\nb")` matches at offsets 1, 1 and 3.
+
 ### Searching simultaneously
 
 [`RE2::Set`](https://mudge.name/re2/RE2/Set.html) represents a collection of

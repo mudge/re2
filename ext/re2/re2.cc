@@ -506,6 +506,30 @@ static VALUE re2_matchdata_allocate(VALUE klass) {
       m);
 }
 
+static VALUE re2_matchdata_new(VALUE regexp, VALUE text,
+    const re2::StringPiece *matches, int n, const char *text_ptr) {
+  re2_matchdata *m;
+  VALUE matchdata = TypedData_Make_Struct(re2_cMatchData, re2_matchdata,
+      &re2_matchdata_data_type, m);
+
+  m->matches = ALLOC_N(re2_match_range, n);
+  m->number_of_matches = n;
+  RB_OBJ_WRITE(matchdata, &m->regexp, regexp);
+  RB_OBJ_WRITE(matchdata, &m->text, text);
+
+  for (int i = 0; i < n; ++i) {
+    if (matches[i].data() == nullptr) {
+      m->matches[i].start = -1;
+      m->matches[i].length = 0;
+    } else {
+      m->matches[i].start = matches[i].data() - text_ptr;
+      m->matches[i].length = matches[i].size();
+    }
+  }
+
+  return matchdata;
+}
+
 static VALUE re2_scanner_allocate(VALUE klass) {
   re2_scanner *c;
 
@@ -596,6 +620,8 @@ static VALUE re2_scanner_initialize_copy(VALUE self, VALUE other) {
   return self;
 }
 
+static VALUE re2_scanner_next(VALUE self, bool matchdata);
+
 /*
  * Scan the given text incrementally for matches using
  * {https://github.com/google/re2/blob/bc0faab533e2b27b85b8ad312abf061e33ed6b5d/re2/re2.h#L562-L588
@@ -616,6 +642,58 @@ static VALUE re2_scanner_initialize_copy(VALUE self, VALUE other) {
  *   s.scan #=> ["bar"]
  */
 static VALUE re2_scanner_scan(VALUE self) {
+  return re2_scanner_next(self, false);
+}
+
+/*
+ * Scan the given text incrementally as {#scan} does but return the next
+ * match as an {RE2::MatchData} with the overall match, any named groups and
+ * their offsets within the whole text. Returns `nil` if no matches are found.
+ *
+ * The scanner only searches the text after the previous match, as RE2's
+ * `FindAndConsume` does, so `^` and `\b` can match immediately after the
+ * previous match. An empty match uses up no text. When the scanner finds an
+ * empty match ahead of where its search started, the next search therefore
+ * starts at that match and can find it again before the scanner moves past
+ * it. An empty match at the end of the text is only found once, e.g. `(?m)$`
+ * matches `"a\nb"` at offsets 1, 1 and 3.
+ *
+ * @return [RE2::MatchData] the next match
+ * @return [nil] if no matches are found
+ * @example
+ *   s = RE2::Regexp.new('\w+').scan("Foo bar baz")
+ *   s.match #=> #<RE2::MatchData "Foo">
+ *   s.match #=> #<RE2::MatchData "bar">
+ */
+static VALUE re2_scanner_match(VALUE self) {
+  return re2_scanner_next(self, true);
+}
+
+/*
+ * Calls the given block with an {RE2::MatchData} for every remaining match,
+ * as returned by {#match}, or returns an `Enumerator` of them if no block is
+ * given.
+ *
+ * @yieldparam [RE2::MatchData] match each remaining match in turn
+ * @return [RE2::Scanner, Enumerator] the scanner if a block is given,
+ *   otherwise an `Enumerator`
+ * @example
+ *   s = RE2::Regexp.new('\d+').scan("1 22 333")
+ *   s.each_match.map(&:to_s) #=> ["1", "22", "333"]
+ */
+static VALUE re2_scanner_each_match(VALUE self) {
+  RETURN_ENUMERATOR(self, 0, 0);
+
+  VALUE matchdata;
+
+  while (!NIL_P(matchdata = re2_scanner_next(self, true))) {
+    rb_yield(matchdata);
+  }
+
+  return self;
+}
+
+static VALUE re2_scanner_next(VALUE self, bool matchdata) {
   re2_scanner *c = unwrap_re2_scanner(self);
   re2_pattern *p = unwrap_re2_regexp(c->regexp);
 
@@ -646,20 +724,24 @@ static VALUE re2_scanner_scan(VALUE self) {
 
   if (arg.matched) {
     input.remove_prefix(matches[0].data() - input.data() + matches[0].size());
-    matches += 1;
 
     re2::StringPiece::size_type new_input_size = input.size();
     bool input_advanced = new_input_size < original_input_size;
 
-    result = rb_ary_new2(c->number_of_capturing_groups);
+    if (matchdata) {
+      result = re2_matchdata_new(c->regexp, c->text, matches, arg.n,
+          RSTRING_PTR(c->text));
+    } else {
+      result = rb_ary_new2(c->number_of_capturing_groups);
 
-    for (int i = 0; i < c->number_of_capturing_groups; ++i) {
-      if (matches[i].data() == nullptr) {
-        rb_ary_push(result, Qnil);
-      } else {
-        rb_ary_push(result, encoded_str_new(matches[i].data(),
-              matches[i].size(),
-              p->pattern->options().encoding()));
+      for (int i = 1; i <= c->number_of_capturing_groups; ++i) {
+        if (matches[i].data() == nullptr) {
+          rb_ary_push(result, Qnil);
+        } else {
+          rb_ary_push(result, encoded_str_new(matches[i].data(),
+                matches[i].size(),
+                p->pattern->options().encoding()));
+        }
       }
     }
 
@@ -2005,7 +2087,6 @@ static VALUE re2_regexp_match(int argc, VALUE *argv, const VALUE self) {
 static VALUE re2_regexp_match_with(int argc, VALUE *argv, const VALUE self,
     bool predicate) {
   re2_pattern *p;
-  re2_matchdata *m;
   VALUE text, options;
 
   rb_scan_args(argc, argv, "11", &text, &options);
@@ -2144,23 +2225,7 @@ static VALUE re2_regexp_match_with(int argc, VALUE *argv, const VALUE self,
     VALUE matchdata = Qnil;
 
     if (matched) {
-      matchdata = TypedData_Make_Struct(re2_cMatchData, re2_matchdata,
-          &re2_matchdata_data_type, m);
-
-      m->matches = ALLOC_N(re2_match_range, n);
-      m->number_of_matches = n;
-      RB_OBJ_WRITE(matchdata, &m->regexp, self);
-      RB_OBJ_WRITE(matchdata, &m->text, text);
-
-      for (int i = 0; i < n; ++i) {
-        if (matches[i].data() == nullptr) {
-          m->matches[i].start = -1;
-          m->matches[i].length = 0;
-        } else {
-          m->matches[i].start = matches[i].data() - text_ptr;
-          m->matches[i].length = matches[i].size();
-        }
-      }
+      matchdata = re2_matchdata_new(self, text, matches, n, text_ptr);
     }
 
     ALLOCV_END(matches_buffer);
@@ -3091,6 +3156,10 @@ extern "C" void Init_re2(void) {
       re2_scanner_regexp, 0);
   rb_define_method(re2_cScanner, "scan",
       re2_scanner_scan, 0);
+  rb_define_method(re2_cScanner, "match",
+      re2_scanner_match, 0);
+  rb_define_method(re2_cScanner, "each_match",
+      re2_scanner_each_match, 0);
   rb_define_method(re2_cScanner, "rewind",
       re2_scanner_rewind, 0);
   rb_define_method(re2_cScanner, "initialize_copy",
