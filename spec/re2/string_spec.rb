@@ -44,7 +44,7 @@ RSpec.describe RE2::String do
     it "supports limiting the number of matches" do
       md = "My name is Robert Paulson".re2_match('My name is (\S+) (\S+)', 0)
 
-      expect(md).to eq(true)
+      expect(md.to_a).to eq(["My name is Robert Paulson"])
     end
   end
 

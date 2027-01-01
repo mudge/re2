@@ -13,19 +13,18 @@ module RE2
   class Regexp
     # Match the pattern against any substring of the given `text` and return a
     # {RE2::MatchData} instance with the specified number of submatches
-    # (defaults to the total number of capturing groups) or a boolean (if no
-    # submatches are required).
+    # (defaults to the total number of capturing groups) or `nil` if there is
+    # no match.
     #
     # The number of submatches has a significant impact on performance: requesting
-    # one submatch is much faster than requesting more than one and requesting
-    # zero submatches is faster still.
+    # zero submatches is faster than requesting any and {#partial_match?} is
+    # faster still as it extracts nothing.
     #
     # @param [String] text the text to search
     # @param [Hash] options the options with which to perform the match
     # @option options [Integer] :submatches how many submatches to extract (0
     #   is fastest), defaults to the total number of capturing groups
-    # @return [RE2::MatchData, nil] if extracting any submatches
-    # @return [Boolean] if not extracting any submatches
+    # @return [RE2::MatchData, nil] the match or `nil` if there is none
     # @raise [ArgumentError] if given a negative number of submatches
     # @raise [NoMemoryError] if there was not enough memory to allocate the
     #   matches
@@ -35,26 +34,25 @@ module RE2
     #   r.partial_match('woot')                #=> #<RE2::MatchData "woo" 1:"o" 2:"o">
     #   r.partial_match('nope')                #=> nil
     #   r.partial_match('woot', submatches: 1) #=> #<RE2::MatchData "woo" 1:"o">
-    #   r.partial_match('woot', submatches: 0) #=> true
+    #   r.partial_match('woot', submatches: 0) #=> #<RE2::MatchData "woo">
     def partial_match(text, options = {})
       match(text, Hash(options).merge(anchor: :unanchored))
     end
 
     # Match the pattern against the given `text` exactly and return a
     # {RE2::MatchData} instance with the specified number of submatches
-    # (defaults to the total number of capturing groups) or a boolean (if no
-    # submatches are required).
+    # (defaults to the total number of capturing groups) or `nil` if there is
+    # no match.
     #
     # The number of submatches has a significant impact on performance: requesting
-    # one submatch is much faster than requesting more than one and requesting
-    # zero submatches is faster still.
+    # zero submatches is faster than requesting any and {#full_match?} is
+    # faster still as it extracts nothing.
     #
     # @param [String] text the text to search
     # @param [Hash] options the options with which to perform the match
     # @option options [Integer] :submatches how many submatches to extract (0
     #   is fastest), defaults to the total number of capturing groups
-    # @return [RE2::MatchData, nil] if extracting any submatches
-    # @return [Boolean] if not extracting any submatches
+    # @return [RE2::MatchData, nil] the match or `nil` if there is none
     # @raise [ArgumentError] if given a negative number of submatches
     # @raise [NoMemoryError] if there was not enough memory to allocate the
     #   matches
@@ -64,7 +62,7 @@ module RE2
     #   r.full_match('woo')                #=> #<RE2::MatchData "woo" 1:"o" 2:"o">
     #   r.full_match('woot')               #=> nil
     #   r.full_match('woo', submatches: 1) #=> #<RE2::MatchData "woo" 1:"o">
-    #   r.full_match('woo', submatches: 0) #=> true
+    #   r.full_match('woo', submatches: 0) #=> #<RE2::MatchData "woo">
     def full_match(text, options = {})
       match(text, Hash(options).merge(anchor: :anchor_both))
     end

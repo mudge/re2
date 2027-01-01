@@ -1998,24 +1998,19 @@ static VALUE re2_regexp_match_with(int argc, VALUE *argv, const VALUE self,
  * General matching: match the pattern against the given `text` using
  * {https://github.com/google/re2/blob/bc0faab533e2b27b85b8ad312abf061e33ed6b5d/re2/re2.h#L562-L588
  * `Match`} and return a {RE2::MatchData} instance with the specified number of
- * submatches (defaults to the total number of capturing groups) or a boolean
- * (if no submatches are required).
+ * submatches (defaults to the total number of capturing groups) or `nil` if
+ * there is no match.
  *
  * The number of submatches has a significant impact on performance: requesting
- * one submatch is much faster than requesting more than one and requesting
- * zero submatches is faster still.
+ * zero submatches is faster than requesting any and {#match?} is faster still
+ * as it extracts nothing.
  *
  * @overload match(text)
  *   Returns a {RE2::MatchData} containing the matching pattern and all
- *   submatches resulting from looking for the regexp in `text` if the pattern
- *   contains capturing groups.
- *
- *   Returns either `true` or `false` indicating whether a successful match was
- *   made if the pattern contains no capturing groups.
+ *   submatches resulting from looking for the regexp in `text`.
  *
  *   @param [String, Symbol, nil] text the text to search; `nil` returns `nil`
- *   @return [RE2::MatchData, nil] if the pattern contains capturing groups
- *   @return [Boolean] if the pattern does not contain capturing groups
+ *   @return [RE2::MatchData, nil] the match or `nil` if there is none
  *   @raise [NoMemoryError] if there was not enough memory to allocate the submatches
  *   @raise [TypeError] if given text that cannot be coerced to a `String`
  *   @example Matching with capturing groups
@@ -2023,7 +2018,7 @@ static VALUE re2_regexp_match_with(int argc, VALUE *argv, const VALUE self,
  *     r.match('woo') #=> #<RE2::MatchData "woo" 1:"o" 2:"o">
  *   @example Matching without capturing groups
  *     r = RE2::Regexp.new('woo')
- *     r.match('woo') #=> true
+ *     r.match('woo') #=> #<RE2::MatchData "woo">
  *
  * @overload match(text, options)
  *   See `match(text)` but with customisable offsets for starting and ending
@@ -2038,8 +2033,7 @@ static VALUE re2_regexp_match_with(int argc, VALUE *argv, const VALUE self,
  *   @option options [Symbol] :anchor (:unanchored) one of :unanchored, :anchor_start, :anchor_both to anchor the match
  *   @option options [Integer] :submatches how many submatches to extract (0 is
  *     fastest), defaults to the number of capturing groups
- *   @return [RE2::MatchData, nil] if extracting any submatches
- *   @return [Boolean] if not extracting any submatches
+ *   @return [RE2::MatchData, nil] the match or `nil` if there is none
  *   @raise [ArgumentError] if given a negative number of submatches, invalid
  *     anchor or invalid startpos, endpos pair
  *   @raise [NoMemoryError] if there was not enough memory to allocate the matches
@@ -2052,13 +2046,13 @@ static VALUE re2_regexp_match_with(int argc, VALUE *argv, const VALUE self,
  *     r.match('woo', submatches: 1) #=> #<RE2::MatchData "woo" 1:"o">
  *     r.match('woo', submatches: 3) #=> #<RE2::MatchData "woo" 1:"o" 2:"o" 3:nil>
  *     r.match('woot', anchor: :anchor_both, submatches: 0)
- *     #=> false
+ *     #=> nil
  *     r.match('woot', anchor: :anchor_start, submatches: 0)
- *     #=> true
+ *     #=> #<RE2::MatchData "woo">
  *   @example Matching without capturing groups
  *     r = RE2::Regexp.new('wo+')
- *     r.match('woot', anchor: :anchor_both)  #=> false
- *     r.match('woot', anchor: :anchor_start) #=> true
+ *     r.match('woot', anchor: :anchor_both)  #=> nil
+ *     r.match('woot', anchor: :anchor_start) #=> #<RE2::MatchData "woo">
  *
  * @overload match(text, submatches)
  *   @deprecated Legacy syntax for matching against `text` with a specific
@@ -2066,13 +2060,12 @@ static VALUE re2_regexp_match_with(int argc, VALUE *argv, const VALUE self,
  *
  *   @param [String, Symbol, nil] text the text to search; `nil` returns `nil`
  *   @param [Integer] submatches the number of submatches to extract
- *   @return [RE2::MatchData, nil] if extracting any submatches
- *   @return [Boolean] if not extracting any submatches
+ *   @return [RE2::MatchData, nil] the match or `nil` if there is none
  *   @raise [NoMemoryError] if there was not enough memory to allocate the submatches
  *   @raise [TypeError] if given non-numeric number of submatches
  *   @example
  *     r = RE2::Regexp.new('w(o)(o)')
- *     r.match('woo', 0) #=> true
+ *     r.match('woo', 0) #=> #<RE2::MatchData "woo">
  *     r.match('woo', 1) #=> #<RE2::MatchData "woo" 1:"o">
  *     r.match('woo', 2) #=> #<RE2::MatchData "woo" 1:"o" 2:"o">
  * @note The GVL is released while matching text of 4,096 bytes or more so,
@@ -2186,10 +2179,6 @@ static VALUE re2_regexp_match_with(int argc, VALUE *argv, const VALUE self,
     n = p->pattern->NumberOfCapturingGroups();
   }
 
-  if (predicate) {
-    n = 0;
-  }
-
   if (startpos > endpos) {
     rb_raise(rb_eArgError, "startpos should be <= endpos");
   }
@@ -2201,7 +2190,7 @@ static VALUE re2_regexp_match_with(int argc, VALUE *argv, const VALUE self,
   }
 #endif
 
-  if (n == 0) {
+  if (predicate) {
     bool matched = re2_match_without_gvl(
         p->pattern, text, startpos, endpos, anchor, 0, 0);
     RB_GC_GUARD(text);

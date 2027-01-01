@@ -491,10 +491,16 @@ RSpec.describe RE2::Regexp do
       expect(re.match("My name is Alice Bloggs")).to be_a(RE2::MatchData)
     end
 
-    it "returns only true or false given only text if the pattern has no capturing groups" do
+    it "returns only the whole match given only text if the pattern has no capturing groups" do
       re = RE2::Regexp.new('My name is \w+ \w+')
 
-      expect(re.match("My name is Alice Bloggs")).to eq(true)
+      expect(re.match("My name is Alice Bloggs").to_a).to eq(["My name is Alice Bloggs"])
+    end
+
+    it "returns nil if the text does not match a pattern with no capturing groups" do
+      re = RE2::Regexp.new('My name is \w+ \w+')
+
+      expect(re.match("My age is 99")).to be_nil
     end
 
     it "returns nil for nil" do
@@ -512,7 +518,7 @@ RSpec.describe RE2::Regexp do
     it "supports matching against text containing null bytes" do
       re = RE2::Regexp.new("a\0b")
 
-      expect(re.match("a\0b")).to eq(true)
+      expect(re.match("a\0b").to_a).to eq(["a\0b"])
     end
 
     it "returns nil if the text does not match the pattern" do
@@ -543,6 +549,12 @@ RSpec.describe RE2::Regexp do
       re = RE2::Regexp.new('???', log_errors: false)
 
       expect(re.match('foo bar', startpos: 1)).to be_nil
+    end
+
+    it "returns nil with an invalid pattern and no submatches" do
+      re = RE2::Regexp.new('???', log_errors: false)
+
+      expect(re.match('foo bar', submatches: 0)).to be_nil
     end
 
     it "accepts an offset at which to start matching", :aggregate_failures do
@@ -639,10 +651,16 @@ RSpec.describe RE2::Regexp do
       expect(re.match("one two three")).to be_a(RE2::MatchData)
     end
 
+    it "returns only the whole match given zero submatches with the legacy syntax" do
+      re = RE2::Regexp.new('(two)')
+
+      expect(re.match("one two three", 0).to_a).to eq(["two"])
+    end
+
     it "does not anchor matches by default without extracting submatches" do
       re = RE2::Regexp.new('(two)')
 
-      expect(re.match("one two three", submatches: 0)).to eq(true)
+      expect(re.match("one two three", submatches: 0).to_a).to eq(["two"])
     end
 
     it "can explicitly match without anchoring when extracting submatches" do
@@ -654,7 +672,7 @@ RSpec.describe RE2::Regexp do
     it "can explicitly match with neither anchoring nor extracting submatches" do
       re = RE2::Regexp.new('(two)')
 
-      expect(re.match("one two three", anchor: :unanchored, submatches: 0)).to eq(true)
+      expect(re.match("one two three", anchor: :unanchored, submatches: 0).to_a).to eq(["two"])
     end
 
     it "can anchor matches at the start when extracting submatches", :aggregate_failures do
@@ -667,8 +685,8 @@ RSpec.describe RE2::Regexp do
     it "can anchor matches at the start without extracting submatches", :aggregate_failures do
       re = RE2::Regexp.new('(two)')
 
-      expect(re.match("two three", anchor: :anchor_start, submatches: 0)).to eq(true)
-      expect(re.match("one two three", anchor: :anchor_start, submatches: 0)).to eq(false)
+      expect(re.match("two three", anchor: :anchor_start, submatches: 0).to_a).to eq(["two"])
+      expect(re.match("one two three", anchor: :anchor_start, submatches: 0)).to be_nil
     end
 
     it "can anchor matches at both ends when extracting submatches", :aggregate_failures do
@@ -1386,10 +1404,10 @@ RSpec.describe RE2::Regexp do
       expect(r.partial_match("foo bar")).to be_a(RE2::MatchData)
     end
 
-    it "returns true or false if there are no capturing groups" do
+    it "returns only the whole match if there are no capturing groups" do
       r = RE2::Regexp.new('fo+')
 
-      expect(r.partial_match("foo bar")).to eq(true)
+      expect(r.partial_match("foo bar").to_a).to eq(["foo"])
     end
 
     it "returns nil for nil" do
@@ -1458,10 +1476,10 @@ RSpec.describe RE2::Regexp do
       expect(r.full_match("foo bar")).to be_nil
     end
 
-    it "returns true or false if there are no capturing groups" do
+    it "returns only the whole match if there are no capturing groups" do
       r = RE2::Regexp.new('fo+')
 
-      expect(r.full_match("foo")).to eq(true)
+      expect(r.full_match("foo").to_a).to eq(["foo"])
     end
 
     it "returns nil for nil" do
@@ -1508,7 +1526,7 @@ RSpec.describe RE2::Regexp do
     it "accepts anything that can be coerced to a string" do
       r = RE2::Regexp.new('f(o+)(a+)')
 
-      expect(r.full_match(StringLike.new("fooaa"), submatches: 0)).to eq(true)
+      expect(r.full_match(StringLike.new("fooaa"), submatches: 0).to_a).to eq(["fooaa"])
     end
 
     it "does not allow the anchor to be overridden" do

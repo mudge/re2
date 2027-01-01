@@ -281,13 +281,12 @@ m = RE2('(\w+):(\d+)').full_match("ruby:1234", submatches: 1)
 => #<RE2::MatchData "ruby:1234" 1:"ruby">
 ```
 
-> [!WARNING]
-> If the regular expression has no capturing groups or you pass `submatches:
-> 0`, the matching method will behave like its `full_match?` or
-> `partial_match?` form and only return `true` or `false` rather than
-> `RE2::MatchData`. Don't rely on this to ask whether a regular expression
-> matches: use `full_match?`, `partial_match?` or `match?` instead, which
-> return `true` or `false` whatever the regular expression.
+If the regular expression has no capturing groups or you pass `submatches: 0`, the `RE2::MatchData` will contain only the whole match:
+
+```ruby
+m = RE2('(\w+):(\d+)').full_match("ruby:1234", submatches: 0)
+=> #<RE2::MatchData "ruby:1234">
+```
 
 ### Scanning text incrementally
 
