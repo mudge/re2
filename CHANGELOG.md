@@ -5,6 +5,22 @@ project adheres to [Semantic Versioning](http://semver.org/).
 Older versions are detailed as [GitHub
 releases](https://github.com/mudge/re2/releases) for this project.
 
+## [3.0.0] - 2027-01-01
+### Added
+- Add RE2::Scanner#match to return the next match as an RE2::MatchData and
+  RE2::Scanner#each_match to yield every remaining one, or return an
+  Enumerator without a block. Unlike RE2::Scanner#scan, they give the whole
+  match, its position within the text and any named groups, and work for
+  patterns without capturing groups.
+
+### Changed
+- **Breaking:** RE2::Regexp#match, #partial_match and #full_match now always
+  return an RE2::MatchData or nil. They used to return true or false if the
+  pattern had no capturing groups or if asked for no submatches; they now
+  return an RE2::MatchData containing only the whole match, or nil if there is
+  no match. Use RE2::Regexp#match?, #partial_match? or #full_match? to ask only
+  whether a pattern matches.
+
 ## [2.31.0] - 2026-12-31
 ### Added
 - Accept the same startpos, endpos and anchor options as RE2::Regexp#match in
@@ -575,6 +591,7 @@ releases](https://github.com/mudge/re2/releases) for this project.
 ### Fixed
 - In Ruby 1.9.2 and later, re2 will now set the correct encoding for strings.
 
+[3.0.0]: https://github.com/mudge/re2/releases/tag/v3.0.0
 [2.31.0]: https://github.com/mudge/re2/releases/tag/v2.31.0
 [2.30.0]: https://github.com/mudge/re2/releases/tag/v2.30.0
 [2.29.0]: https://github.com/mudge/re2/releases/tag/v2.29.0

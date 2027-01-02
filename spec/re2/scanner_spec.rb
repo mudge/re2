@@ -349,6 +349,134 @@ RSpec.describe RE2::Scanner do
     end
   end
 
+  describe "#match" do
+    it "returns the next match as RE2::MatchData" do
+      scanner = RE2::Regexp.new('(\w+)').scan("It is a truth")
+
+      expect(scanner.match).to be_a(RE2::MatchData)
+    end
+
+    it "returns the overall match and capturing groups" do
+      scanner = RE2::Regexp.new('(\w)=(\d+)').scan("a=1 b=22")
+
+      expect(scanner.match.to_a).to eq(["a=1", "a", "1"])
+    end
+
+    it "returns each subsequent match in turn" do
+      scanner = RE2::Regexp.new('(\w)=(\d+)').scan("a=1 b=22")
+      scanner.match
+
+      expect(scanner.match.to_a).to eq(["b=22", "b", "22"])
+    end
+
+    it "returns the overall match if there are no capturing groups" do
+      scanner = RE2::Regexp.new('\d+').scan("1 22 333")
+
+      expect(scanner.match.to_a).to eq(["1"])
+    end
+
+    it "returns named capturing groups" do
+      scanner = RE2::Regexp.new('(?P<key>\w)=(?P<value>\d+)').scan("a=1 b=22")
+
+      expect(scanner.match[:value]).to eq("1")
+    end
+
+    it "returns offsets within the whole text" do
+      scanner = RE2::Regexp.new('(\w)=(\d+)').scan("a=1 b=22")
+      scanner.match
+
+      expect(scanner.match.begin(0)).to eq(4)
+    end
+
+    it "returns character offsets with multibyte characters" do
+      scanner = RE2::Regexp.new('\d+').scan("é1 é22")
+      scanner.match
+
+      expect(scanner.match.begin(0)).to eq(4)
+    end
+
+    it "returns the text before the match within the whole text" do
+      scanner = RE2::Regexp.new('\d+').scan("1 22 333")
+      scanner.match
+
+      expect(scanner.match.pre_match).to eq("1 ")
+    end
+
+    it "returns the scanner's regexp from the match" do
+      r = RE2::Regexp.new('\d+')
+      scanner = r.scan("1 22 333")
+
+      expect(scanner.match.regexp).to equal(r)
+    end
+
+    it "returns the scanner's text from the match" do
+      scanner = RE2::Regexp.new('\d+').scan("1 22 333")
+
+      expect(scanner.match.string).to equal(scanner.string)
+    end
+
+    it "distinguishes zero-length matches from unmatched groups" do
+      scanner = RE2::Regexp.new('(a)|(b*)').scan("c")
+
+      expect(scanner.match.to_a).to eq(["", nil, ""])
+    end
+
+    it "returns nil if there is no match" do
+      scanner = RE2::Regexp.new('\d+').scan("no numbers")
+
+      expect(scanner.match).to be_nil
+    end
+
+    it "returns nil once the text is exhausted" do
+      scanner = RE2::Regexp.new('\d+').scan("1")
+      scanner.match
+
+      expect(scanner.match).to be_nil
+    end
+
+    it "returns nil if the regexp is invalid" do
+      scanner = RE2::Regexp.new('???', log_errors: false).scan("Foo bar")
+
+      expect(scanner.match).to be_nil
+    end
+
+    it "returns an empty match for every position if the pattern is empty" do
+      scanner = RE2::Regexp.new('').scan("ab")
+
+      expect(scanner.each_match.map { |match| match.begin(0) }).to eq([0, 1, 2])
+    end
+
+    it "advances by whole characters with zero-width matches on UTF-8 input" do
+      scanner = RE2::Regexp.new('').scan("é")
+
+      expect(scanner.each_match.map { |match| match.begin(0) }).to eq([0, 1])
+    end
+
+    it "returns an empty match beyond the start of the remaining text twice" do
+      scanner = RE2::Regexp.new('(?m)$').scan("a\nb")
+
+      expect(scanner.each_match.map { |match| match.begin(0) }).to eq([1, 1, 3])
+    end
+
+    it "matches the start of the text at the end of the previous match" do
+      scanner = RE2::Regexp.new('^a').scan("aa")
+      scanner.match
+
+      expect(scanner.match.begin(0)).to eq(1)
+    end
+
+    it "continues from where scan left off" do
+      scanner = RE2::Regexp.new('(\d+)').scan("1 22 333")
+      scanner.scan
+
+      expect(scanner.match.to_a).to eq(["22", "22"])
+    end
+
+    it "raises an error when called on an uninitialized object" do
+      expect { described_class.allocate.match }.to raise_error(TypeError, /uninitialized RE2::Scanner/)
+    end
+  end
+
   it "is enumerable" do
     r = RE2::Regexp.new('(\d)')
     scanner = r.scan("There are 1 some 2 numbers 3")
@@ -369,6 +497,64 @@ RSpec.describe RE2::Scanner do
       scanner = r.scan("There are 1 some 2 numbers 3")
 
       expect(scanner.each).to be_a(Enumerator)
+    end
+  end
+
+  describe "#each_match" do
+    it "yields each match as RE2::MatchData" do
+      scanner = RE2::Regexp.new('\d+').scan("1 22 333")
+      matches = []
+      scanner.each_match { |match| matches << match.to_a }
+
+      expect(matches).to eq([["1"], ["22"], ["333"]])
+    end
+
+    it "returns an enumerator when not given a block" do
+      scanner = RE2::Regexp.new('\d+').scan("1 22 333")
+
+      expect(scanner.each_match).to be_a(Enumerator)
+    end
+
+    it "returns an enumerator of each match" do
+      scanner = RE2::Regexp.new('(\w)=(\d+)').scan("a=1 b=22")
+
+      expect(scanner.each_match.map { |match| match.begin(0) }).to eq([0, 4])
+    end
+
+    it "yields nothing if there are no matches" do
+      scanner = RE2::Regexp.new('\d+').scan("no numbers")
+
+      expect { |b| scanner.each_match(&b) }.not_to yield_control
+    end
+
+    it "yields nothing if the regexp is invalid" do
+      scanner = RE2::Regexp.new('???', log_errors: false).scan("Foo bar")
+
+      expect { |b| scanner.each_match(&b) }.not_to yield_control
+    end
+
+    it "yields only the remaining matches" do
+      scanner = RE2::Regexp.new('\d+').scan("1 22 333")
+      scanner.match
+
+      expect(scanner.each_match.map(&:to_s)).to eq(["22", "333"])
+    end
+
+    it "continues after the last yielded match if the block breaks" do
+      scanner = RE2::Regexp.new('\d+').scan("1 22 333")
+      scanner.each_match { break }
+
+      expect(scanner.match.to_s).to eq("22")
+    end
+
+    it "returns the scanner when given a block" do
+      scanner = RE2::Regexp.new('\d+').scan("1 22 333")
+
+      expect(scanner.each_match { }).to equal(scanner)
+    end
+
+    it "raises an error when called on an uninitialized object" do
+      expect { described_class.allocate.each_match { } }.to raise_error(TypeError, /uninitialized RE2::Scanner/)
     end
   end
 
